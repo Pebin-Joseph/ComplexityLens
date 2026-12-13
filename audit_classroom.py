@@ -12,6 +12,7 @@ import numpy as np
 from app import Lab
 from classroom import ClassroomModel
 from contest_model import ContestModel
+from contest_cost import cost_evidence
 from heads import CLASSES, LABELS, MODES, model_inputs, score
 from structure import extract
 from train_classroom import curriculum
@@ -86,7 +87,7 @@ def main():
             hybrid = result['models']['hybrid']
             adapted = model.predict(tree, result['features'], hybrid['probabilities'])
             output.append(dict(name=name, expected=truth, before=hybrid['label'],
-                               after=(adapted or result['contest'])['label'], routed=adapted is not None))
+                               after=(adapted or result['contest_evidence'] or result['contest'])['label'], routed=adapted is not None))
         report[key] = output
     raw = args.dataset.read_bytes()
     card = json.loads((root / 'evaluation.json').read_text(encoding='utf8'))
@@ -109,7 +110,9 @@ def main():
             before.append(original)
             scores = (contest.predict(rows[index]['src'], features, vectors[index:index+1], branches)
                       if contest and not adapted else np.mean([v.astype(float) for v in branches.values()], axis=0))
-            after.append(adapted['label'] if adapted else LABELS[scores.argmax()])
+            top = scores.argmax()
+            evidence = cost_evidence(tree) if top == 0 and not adapted else None
+            after.append(adapted['label'] if adapted else LABELS[evidence[0] if evidence else top])
             truth.append(LABELS[CLASSES.index(entry['class'])])
             routed += int(adapted is not None)
     def metrics(guesses):

@@ -229,6 +229,13 @@ function renderPrediction() {
   const rows = el('div', 'probabilities');
   (adapted ? model.labels : result.labels).forEach((label, index) => rows.append(scoreBar(label, model.probabilities[index], model.index === index)));
   target.replaceChildren(lead, controls, rows);
+  if (automatic && result.contest_evidence) {
+    const evidence = result.contest_evidence;
+    title.replaceChildren(el('div', 'big-o', evidence.label), el('div', 'score-name', 'Static contest estimate'));
+    stat.hidden = true;
+    controls.firstChild.textContent = 'Original model scores';
+    target.insertBefore(el('p', 'score-reference', evidence.reason), controls);
+  }
   if (automatic) target.append(el('p', 'score-reference', adapted
     ? 'Closest training pattern · ' + model.family + '. Votes measure similarity among classroom examples.'
     : 'Auto used the ' + (model.route || 'hybrid model').toLowerCase() + ' for this snippet.'));
@@ -248,7 +255,7 @@ function renderPrediction() {
     staticReadout.append(text, el('strong', '', result.symbolic.bound));
     target.prepend(staticReadout);
   }
-  target.prepend(explainEstimate(result.symbolic, model));
+  target.prepend(explainEstimate(result.symbolic, automatic && result.contest_evidence ? result.contest : model));
   if (result.token_ast) target.append(el('p', 'score-reference', 'Token + AST model · ' + result.token_ast));
   if (report.sample) {
     const reference = el('p', 'score-reference');
@@ -262,7 +269,7 @@ function renderPrediction() {
 }
 
 function autoEstimate(result) {
-  return result.classroom || result.contest || result.models.hybrid;
+  return result.classroom || (result.contest_evidence ? {...result.contest, label: result.contest_evidence.label} : result.contest) || result.models.hybrid;
 }
 
 function explainEstimate(estimate, model) {
@@ -768,7 +775,7 @@ function renderEvaluation() {
       ]));
     if (card.unseen_contests) {
       section.append(el('h4', '', 'External AtCoder problems'),
-        el('p', '', 'Original solution snippets for six problem IDs outside the Codeforces dataset. Labels use the documented input assumptions.'),
+        el('p', '', 'Original solution snippets for problem IDs outside the Codeforces dataset. Labels use the documented input assumptions.'),
         table(['Problem','Expected','Previous Auto','Adjusted Auto'], card.unseen_contests.map(row =>
           [row.problem, row.expected, row.before, row.after])));
     }

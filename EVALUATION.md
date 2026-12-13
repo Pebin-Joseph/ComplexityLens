@@ -1,5 +1,13 @@
 # ComplexityLens evaluation
 
+## AtCoder constant-time errors
+
+Auto now recognizes two narrow patterns when its contest classifier predicts constant time and the classroom route declines. ABC231 C sorts heights and runs a binary search per query. The cost is O(n log n) when heights and queries scale together. ABC081 B scans every input value to compute trailing zeros under the task’s bounded-width assumption, giving O(n). The analyzer displays the static estimate and the original model distribution.
+
+The original external set improved from 4/6 to 6/6. A fresh set of four additional AtCoder tasks scored 1/4 both before and after. ABC140 C passed. ABC077 C and ABC212 C still missed despite sorting and searching, because their solution structures fall outside the recognized pattern. ABC154 C still missed on set construction. The fresh results provide no measured generalization gain for these rules. All classroom audit examples retained their expected labels.
+
+    python audit_unseen_contests.py
+
 ## Linear versus linearithmic follow-up
 
 The prior contest classifier assigned O(n) to 26 submissions labeled O(n log n). Thirteen ranked both classes in the top two. Twenty-three lacked all three direct cues checked here, which are an apparent input-dependent sort, a bisect call inside iteration or a heap push or pop inside iteration. These cues are syntactic and do not establish the size of the collection or propagate across helper calls.

@@ -50,27 +50,50 @@ def counting(heights, queries):
     return -1 if best is None else best''', ('cheapest', ([(3, 9, 5), (4, 2, 4)],), 9)),
 ]
 
+FRESH = [
+    ('arc084_a', 'O(n log n)', 'Three arrays of length n', 0, '''from bisect import bisect_left, bisect_right
+def triples(a, b, c):
+    left = sorted(a)
+    right = sorted(c)
+    size = len(right)
+    return sum(bisect_left(left, v)*(size-bisect_right(right,v)) for v in b)''',
+     ('triples', ([1, 5], [2, 4], [3, 6]), 3)),
+    ('abc154_c', 'O(n)', 'Average constant-time hashing', 0, '''def distinct(values):
+    return len(set(values)) == len(values)''', ('distinct', ([4, 2, 4],), False)),
+    ('abc140_c', 'O(n)', 'One scan of the adjacent bounds', 0, '''def upper_sum(bounds):
+    return bounds[0] + bounds[-1] + sum(min(a,b) for a,b in zip(bounds,bounds[1:]))''',
+     ('upper_sum', ([2, 5, 3],), 10)),
+    ('abc212_c', 'O(n log n)', 'Both input lengths scale together', 0, '''from bisect import bisect_left
+def closest(a, b):
+    ordered = sorted(b)
+    best = float('inf')
+    for value in a:
+        i = bisect_left(ordered, value)
+        if i < len(ordered):
+            best = min(best, ordered[i]-value)
+        if i:
+            best = min(best, value-ordered[i-1])
+    return best''', ('closest', ([1, 8], [3, 9]), 1)),
+]
+
 
 def main():
     folder = Path(__file__).parent / 'models'
     lab = Lab(folder)
     results = []
-    for problem, expected, assumptions, _, source, (function, args, answer) in CASES:
+    for problem, expected, assumptions, _, source, (function, args, answer) in CASES + FRESH:
         scope = {}
         exec(compile(source, problem, 'exec'), scope)
         assert scope[function](*args) == answer
         result = lab.analyze(source)
-        # Compare with the previous contest model on exactly the same source.
-        coefficients = lab.contest_model.coefficients
-        lab.contest_model.coefficients = None
-        previous = lab.analyze(source)
-        lab.contest_model.coefficients = coefficients
-        route = result['classroom'] or result['contest']
-        old_route = previous['classroom'] or previous['contest']
+        route = result['classroom'] or result['contest_evidence'] or result['contest']
+        old_route = result['classroom'] or result['contest']
+        contest_id = 'abc077' if problem == 'arc084_a' else problem.split('_')[0]
         results.append(dict(problem=problem, expected=expected, assumptions=assumptions, before=old_route['label'],
-                            after=route['label'], contest_before=previous['contest']['label'],
+                            after=route['label'], contest_before=result['contest']['label'],
                             contest_after=result['contest']['label'], classroom=result['classroom'] is not None,
-                            source_url=f'https://atcoder.jp/contests/{problem.split("_")[0]}/tasks/{problem}?lang=en'))
+                            fresh=any(case[0] == problem for case in FRESH),
+                            source_url=f'https://atcoder.jp/contests/{contest_id}/tasks/{problem}?lang=en'))
     (folder / 'unseen_contests.json').write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf8')
     for row in results:
         print(row)

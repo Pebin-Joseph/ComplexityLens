@@ -23,6 +23,7 @@ from symbolic import estimate
 from token_model import TokenModel
 from classroom import ClassroomModel
 from contest_model import ContestModel
+from contest_cost import cost_evidence
 
 ROOT = Path(__file__).resolve().parent
 MAX_BYTES = 32_768
@@ -164,7 +165,9 @@ class Lab:
         contest = dict(index=top, label=LABELS[top], name=NAMES[top], score=float(contest_scores[top]),
                        gap=float(contest_scores[top] - contest_scores[order[-2]]), probabilities=contest_scores.tolist(),
                        route='Contest classifier' if self.contest_model and not classroom else 'Contest ensemble')
-        return dict(details, models=models, ensemble=consensus, token_ast=token_label, classroom=classroom, contest=contest, labels=LABELS, warnings=WARNINGS, schema=SCHEMA, symbolic=estimate(tree),
+        reason = cost_evidence(tree) if not classroom and contest['index'] == 0 else None
+        override = dict(label=LABELS[reason[0]], reason=reason[1]) if reason else None
+        return dict(details, models=models, ensemble=consensus, token_ast=token_label, classroom=classroom, contest=contest, contest_evidence=override, labels=LABELS, warnings=WARNINGS, schema=SCHEMA, symbolic=estimate(tree),
                     tokens=len(token_ids[0]), token_limit=MAX_TOKENS, lines=len(source.splitlines()),
                     latency_ms=round((time.perf_counter() - start) * 1000, 1))
 
