@@ -16,6 +16,19 @@ def analyze_structure(code):
 
 
 class WorkbenchTest(unittest.TestCase):
+    def test_insort_evidence_distinguishes_growth_from_bounded_storage(self):
+        from contest_cost import cost_evidence
+
+        source = ('from bisect import insort_right as add\n'
+                  'def order(items):\n'
+                  '    values = []\n'
+                  '    for item in items:\n'
+                  '        add(values, item)\n'
+                  '    return len(values)\n')
+        self.assertEqual(cost_evidence(ast.parse(source))[0], 4)
+        fixed = source.replace('        add(values, item)', '        add(values, item)\n        if len(values) > 8:\n            values.pop()')
+        self.assertIsNone(cost_evidence(ast.parse(fixed)))
+
     def test_position_list_evidence_requires_ordered_build_and_read_only_queries(self):
         from contest_cost import cost_evidence
 

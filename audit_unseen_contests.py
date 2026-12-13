@@ -136,11 +136,31 @@ def process(queries):
 ]
 
 
+INSERTION_CHECKS = [
+    ('abc217_d', 'O(n²)', 'Adversarial cuts repeatedly shift existing positions', 0, '''import bisect as ordered
+def pieces(length, queries):
+    cuts = [0, length]
+    answers = []
+    for kind, position in queries:
+        if kind == 1:
+            ordered.insort_left(cuts, position)
+        else:
+            i = ordered.bisect_right(cuts, position)
+            answers.append(cuts[i] - cuts[i-1])
+    return answers''', ('pieces', (10, [(1,4),(2,3),(2,7)]), [4,6])),
+    ('abc308_c', 'O(n log n)', 'One comparison-based sort on n rows', 0, '''from fractions import Fraction
+def standings(rows):
+    order = list(range(len(rows)))
+    order.sort(key=lambda i: -Fraction(rows[i][0], sum(rows[i])))
+    return [i+1 for i in order]''', ('standings', ([(1,1),(3,1),(2,2)],), [2,1,3])),
+]
+
+
 def main():
     folder = Path(__file__).parent / 'models'
     lab = Lab(folder)
     results = []
-    for problem, expected, assumptions, _, source, (function, args, answer) in CASES + FRESH + NEXT + INDEX_CHECKS:
+    for problem, expected, assumptions, _, source, (function, args, answer) in CASES + FRESH + NEXT + INDEX_CHECKS + INSERTION_CHECKS:
         scope = {}
         exec(compile(source, problem, 'exec'), scope)
         assert scope[function](*args) == answer
@@ -150,11 +170,12 @@ def main():
         contest_id = 'abc077' if problem == 'arc084_a' else problem.split('_')[0]
         # These two estimates already had static corrections in the prior release.
         baseline = {'abc231_c': 'O(n log n)', 'abc081_b': 'O(n)', 'arc084_a': 'O(n log n)',
-                    'abc212_c': 'O(n log n)', 'abc154_c': 'O(n)', 'abc085_b': 'O(n)'}.get(problem, old_route['label'])
+                    'abc212_c': 'O(n log n)', 'abc154_c': 'O(n)', 'abc085_b': 'O(n)',
+                    'abc248_d': 'O(n log n)', 'abc138_e': 'O(n log n)'}.get(problem, old_route['label'])
         results.append(dict(problem=problem, expected=expected, assumptions=assumptions, before=baseline,
                             after=route['label'], contest_before=result['contest']['label'],
                             contest_after=result['contest']['label'], classroom=result['classroom'] is not None,
-                            fresh=any(case[0] == problem for case in INDEX_CHECKS),
+                            fresh=any(case[0] == problem for case in INSERTION_CHECKS),
                             source_url=f'https://atcoder.jp/contests/{contest_id}/tasks/{problem}?lang=en'))
     (folder / 'unseen_contests.json').write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf8')
     for row in results:

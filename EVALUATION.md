@@ -1,5 +1,17 @@
 # ComplexityLens evaluation
 
+## Repeated sorted-list insertion
+
+Python's bisect insertion functions locate a position by binary search, then insert into the list. Inserting near the start of a growing list can shift a linear number of elements. A sequence of q such insertions can therefore cost O(q²). Auto recognizes direct and aliased bisect calls in a single traversal, checks that the target is a local list, and declines this estimate when the list is removed from, rebound, or passed to unfamiliar code. It displays the structural estimate alongside the learned scores.
+
+| Problem | Previous Auto | Updated Auto |
+| --- | --- | --- |
+| ABC241 D, Sequence Query | O(1) | O(n²) |
+| ABC217 D, Cutting Woods, fresh | O(1) | O(n²) |
+| ABC308 C, Standings, fresh | O(n log n) | O(n log n) |
+
+The fresh Cutting Woods solution uses a list and can be driven into quadratic behavior by descending cut positions. The Standings solution sorts once, providing a control against a blanket quadratic classification. The bounded-list regression declines the quadratic evidence when each insertion may be followed by a removal. The exact solution snippets and their task links are in the external audit.
+
 ## Indexed position lists
 
 For append-only dictionary buckets built with increasing indices from enumerate, the buckets are already sorted. A single build pass costs O(n) under ordinary hashing. A pass over q queries with a constant number of binary searches per query costs O(q log n) in the worst case, giving O(n + q log n). The analyzer displays O(n log n) under the contest convention that both lengths grow together. It checks the build and query structure, including imported aliases, and declines to apply this estimate if the query code mutates the index.

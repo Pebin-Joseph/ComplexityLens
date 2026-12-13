@@ -3,6 +3,71 @@
 import ast
 
 
+def growing_sorted_insertions(tree, fn, params):
+    """Find repeated bisect insertions into a local list without a removal path."""
+    names = set()
+    modules = set()
+    insertion_names = {'insort', 'insort_left', 'insort_right'}
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and node.module == 'bisect' and node.level == 0:
+            names.update(alias.asname or alias.name for alias in node.names if alias.name in insertion_names)
+        if isinstance(node, ast.Import):
+            modules.update(alias.asname or alias.name for alias in node.names if alias.name == 'bisect')
+    if not (names or modules):
+        return None
+    established = set()
+    for statement in fn.body:
+        if (isinstance(statement, ast.Assign) and len(statement.targets) == 1
+                and isinstance(statement.targets[0], ast.Name) and isinstance(statement.value, ast.List)):
+            established.add(statement.targets[0].id)
+            continue
+        if not isinstance(statement, ast.For):
+            continue
+        if not isinstance(statement.iter, ast.Name) or statement.iter.id not in params or statement.orelse:
+            continue
+        nodes = set(ast.walk(statement))
+        for call in (node for node in nodes if isinstance(node, ast.Call)):
+            method = call.func
+            imported = (isinstance(method, ast.Name) and method.id in names or
+                        isinstance(method, ast.Attribute) and method.attr in insertion_names
+                        and isinstance(method.value, ast.Name) and method.value.id in modules)
+            if not (imported and len(call.args) == 2 and not call.keywords
+                    and isinstance(call.args[0], ast.Name) and call.args[0].id in established):
+                continue
+            target = call.args[0].id
+            tracked = names | modules | {target, statement.iter.id}
+            stored = [n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))]
+            if stored.count(target) != 1 or any(name in stored for name in tracked - {target}):
+                continue
+            if params & (names | modules | {target}) or any(isinstance(n, (
+                    ast.Break, ast.Continue, ast.Return, ast.While, ast.Lambda, ast.Try, ast.FunctionDef,
+                    ast.AsyncFor, ast.comprehension)) or isinstance(n, ast.For) and n is not statement
+                    for n in nodes):
+                continue
+            allowed_reads = set()
+            for expression in (n for n in ast.walk(fn) if isinstance(n, ast.Call)):
+                callee = expression.func
+                search = (isinstance(callee, ast.Name) and callee.id == 'len'
+                          or isinstance(callee, ast.Name) and any(
+                              isinstance(imp, ast.ImportFrom) and imp.module == 'bisect' and imp.level == 0
+                              and any((a.asname or a.name) == callee.id and
+                                      a.name in {'bisect', 'bisect_left', 'bisect_right', *insertion_names} for a in imp.names)
+                              for imp in tree.body)
+                          or isinstance(callee, ast.Attribute) and isinstance(callee.value, ast.Name)
+                          and callee.value.id in modules and callee.attr in {'bisect', 'bisect_left', 'bisect_right', *insertion_names})
+                if search and expression.args and isinstance(expression.args[0], ast.Name):
+                    allowed_reads.add(expression.args[0])
+            for expression in ast.walk(fn):
+                if isinstance(expression, ast.Subscript) and isinstance(expression.ctx, ast.Load):
+                    allowed_reads.add(expression.value)
+            if any(isinstance(n, ast.Name) and n.id == target and isinstance(n.ctx, ast.Load)
+                   and n not in allowed_reads for n in ast.walk(fn)):
+                continue
+            return 4, ('Repeated sorted insertion into a growing list can shift a linear number of entries '
+                       'per insert, giving O(q²) worst-case work over q operations when insertions can grow the list.')
+    return None
+
+
 def indexed_position_cost(tree, fn, params, bisects):
     """Track append-only buckets built from increasing enumeration indices."""
     mapping, build, *queries = fn.body if len(fn.body) >= 3 else (None, None)
@@ -76,12 +141,15 @@ def indexed_position_cost(tree, fn, params, bisects):
 
 def cost_evidence(tree, *, indexed_only=False):
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
-    if len(functions) != 1 or any(not isinstance(n, (ast.ImportFrom, ast.FunctionDef)) for n in tree.body):
+    if len(functions) != 1 or any(not isinstance(n, (ast.Import, ast.ImportFrom, ast.FunctionDef)) for n in tree.body):
         return None
     fn = functions[0]
     if fn.decorator_list:
         return None
     params = {arg.arg for arg in fn.args.args}
+    insertion = growing_sorted_insertions(tree, fn, params)
+    if insertion:
+        return insertion
     if params & {'sorted', 'len', 'min', 'set', 'sum', 'max', 'abs', 'float'}:
         return None
     bisects = {alias.asname or alias.name for node in tree.body if isinstance(node, ast.ImportFrom)
