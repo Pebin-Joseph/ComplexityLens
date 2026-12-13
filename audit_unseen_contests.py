@@ -77,22 +77,42 @@ def closest(a, b):
 ]
 
 
+NEXT = [
+    ('abc085_b', 'O(n)', 'One hash insertion per diameter under ordinary hashing', 0, '''def layers(diameters):
+    return len(set(diameters))''', ('layers', ([10, 8, 8, 6],), 3)),
+    ('abc205_c', 'O(1)', 'Bounded integer arithmetic', 0, '''def compare(a, b, power):
+    if power % 2 == 0:
+        a, b = abs(a), abs(b)
+    return '<' if a < b else '>' if a > b else "="''', ('compare', (-3, 2, 2), '>')),
+    ('abc248_d', 'O(n log n)', 'Input and query counts scale together', 0, '''from bisect import bisect_left, bisect_right
+from collections import defaultdict
+def frequency(values, queries):
+    positions = defaultdict(list)
+    for index, item in enumerate(values, 1):
+        positions[item].append(index)
+    return [bisect_right(positions[x],r)-bisect_left(positions[x],l) for l,r,x in queries]''',
+     ('frequency', ([1,2,1,3], [(1,3,1),(2,4,1)]), [2,1])),
+]
+
+
 def main():
     folder = Path(__file__).parent / 'models'
     lab = Lab(folder)
     results = []
-    for problem, expected, assumptions, _, source, (function, args, answer) in CASES + FRESH:
+    for problem, expected, assumptions, _, source, (function, args, answer) in CASES + FRESH + NEXT:
         scope = {}
         exec(compile(source, problem, 'exec'), scope)
         assert scope[function](*args) == answer
         result = lab.analyze(source)
-        route = result['classroom'] or result['contest_evidence'] or result['contest']
+        route = result['contest_evidence'] or result['classroom'] or result['contest']
         old_route = result['classroom'] or result['contest']
         contest_id = 'abc077' if problem == 'arc084_a' else problem.split('_')[0]
-        results.append(dict(problem=problem, expected=expected, assumptions=assumptions, before=old_route['label'],
+        # These two estimates already had static corrections in the prior release.
+        baseline = {'abc231_c': 'O(n log n)', 'abc081_b': 'O(n)'}.get(problem, old_route['label'])
+        results.append(dict(problem=problem, expected=expected, assumptions=assumptions, before=baseline,
                             after=route['label'], contest_before=result['contest']['label'],
                             contest_after=result['contest']['label'], classroom=result['classroom'] is not None,
-                            fresh=any(case[0] == problem for case in FRESH),
+                            fresh=any(case[0] == problem for case in NEXT),
                             source_url=f'https://atcoder.jp/contests/{contest_id}/tasks/{problem}?lang=en'))
     (folder / 'unseen_contests.json').write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf8')
     for row in results:

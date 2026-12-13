@@ -269,7 +269,8 @@ function renderPrediction() {
 }
 
 function autoEstimate(result) {
-  return result.classroom || (result.contest_evidence ? {...result.contest, label: result.contest_evidence.label} : result.contest) || result.models.hybrid;
+  const model = result.classroom || result.contest || result.models.hybrid;
+  return result.contest_evidence ? {...model, label: result.contest_evidence.label} : model;
 }
 
 function explainEstimate(estimate, model) {

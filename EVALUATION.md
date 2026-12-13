@@ -1,5 +1,20 @@
 # ComplexityLens evaluation
 
+## Set construction and binary-search follow-up
+
+The Auto estimate now recognizes sorting followed by binary searches in a loop or comprehension, and construction of a set from a growing input under ordinary hashing assumptions. The static estimate is shown alongside the original learned scores when it corrects a constant-time prediction.
+
+| AtCoder problem | Previous Auto | Updated Auto |
+| --- | --- | --- |
+| ABC077 C, Snuke Festival | O(1) | O(n log n) |
+| ABC212 C, Min Difference | O(1) | O(n log n) |
+| ABC154 C, Distinct or Not | O(1) | O(n) |
+| ABC085 B, fresh | O(1) | O(n) |
+| ABC205 C, fresh | O(1) | O(1) |
+| ABC248 D, fresh | O(1) | O(1) |
+
+The fresh set improved from 1/3 to 2/3. ABC248 D expects O(n log n) when input and query counts scale together. Its solution indexes occurrence positions by value, a pattern the current rule does not track. Exact snippets, task links and input assumptions are available in the external audit.
+
 ## AtCoder constant-time errors
 
 Auto now recognizes two narrow patterns when its contest classifier predicts constant time and the classroom route declines. ABC231 C sorts heights and runs a binary search per query. The cost is O(n log n) when heights and queries scale together. ABC081 B scans every input value to compute trailing zeros under the task’s bounded-width assumption, giving O(n). The analyzer displays the static estimate and the original model distribution.

@@ -87,7 +87,7 @@ def main():
             hybrid = result['models']['hybrid']
             adapted = model.predict(tree, result['features'], hybrid['probabilities'])
             output.append(dict(name=name, expected=truth, before=hybrid['label'],
-                               after=(adapted or result['contest_evidence'] or result['contest'])['label'], routed=adapted is not None))
+                               after=(result['contest_evidence'] or adapted or result['contest'])['label'], routed=adapted is not None))
         report[key] = output
     raw = args.dataset.read_bytes()
     card = json.loads((root / 'evaluation.json').read_text(encoding='utf8'))

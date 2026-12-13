@@ -11,7 +11,7 @@ def cost_evidence(tree):
     if fn.decorator_list:
         return None
     params = {arg.arg for arg in fn.args.args}
-    if params & {'sorted', 'len', 'min'}:
+    if params & {'sorted', 'len', 'min', 'set', 'sum', 'max', 'abs', 'float'}:
         return None
     body = fn.body
     if not isinstance(body[-1], ast.Return):
@@ -29,38 +29,74 @@ def cost_evidence(tree):
                     pattern = ast.parse(f'({name} & -{name}).bit_length() - 1', mode='eval').body
                     if ast.dump(gen.elt) == ast.dump(pattern):
                         return 2, 'One pass computes trailing zeros for each bounded-width integer.'
-    if not isinstance(expr, ast.ListComp) or len(expr.generators) != 1:
-        return None
-    clause = expr.generators[0]
-    if (clause.ifs or clause.is_async or not isinstance(clause.target, ast.Name)
-            or not isinstance(clause.iter, ast.Name) or clause.iter.id not in params
-            or clause.target.id in params):
-        return None
+    set_work = any(isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+                   and call.func.id == 'set' and len(call.args) == 1 and not call.keywords
+                   and isinstance(call.args[0], ast.Name) and call.args[0].id in params
+                   for call in ast.walk(expr))
+    if len(body) == 1 and set_work and not any(
+            isinstance(node, (ast.comprehension, ast.Lambda, ast.Pow, ast.Mult))
+            or isinstance(node, ast.Call) and (not isinstance(node.func, ast.Name) or node.func.id not in {'set', 'len'})
+            for node in ast.walk(expr)):
+        return 2, 'Building a set visits every input item, assuming ordinary hashing.'
+
     bisects = {alias.asname or alias.name for node in tree.body if isinstance(node, ast.ImportFrom)
                and node.module == 'bisect' and node.level == 0 for alias in node.names
                if alias.name in {'bisect', 'bisect_left', 'bisect_right'}}
-    sorted_names = set()
-    for stmt in body[:-1]:
-        if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)):
-            return None
-        target, call = stmt.targets[0].id, stmt.value
-        if (target in bisects or target in {'sorted', 'len'} or target in {clause.target.id, clause.iter.id}
-                or not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
-                or len(call.args) != 1 or call.keywords or not isinstance(call.args[0], ast.Name)):
-            return None
-        if call.func.id == 'sorted' and call.args[0].id in params:
-            sorted_names.add(target)
-        elif call.func.id != 'len' or call.args[0].id not in sorted_names:
-            return None
-        else:
-            sorted_names.discard(target)
-    if any(not isinstance(node, (ast.BinOp, ast.Name, ast.Load, ast.Constant, ast.Call, ast.Add, ast.Sub, ast.Mult))
-           for node in ast.walk(expr.elt)):
+    if not bisects or params & bisects:
         return None
-    calls = [node for node in ast.walk(expr.elt) if isinstance(node, ast.Call)]
-    if sorted_names and calls and all(isinstance(c.func, ast.Name) and c.func.id in bisects and
-            len(c.args) == 2 and not c.keywords and isinstance(c.args[0], ast.Name) and
-            c.args[0].id in sorted_names and isinstance(c.args[1], ast.Name) and
-            c.args[1].id == clause.target.id for c in calls):
-        return 3, 'Sorting and one binary search per query cost O(n log n) when both input lengths scale together.'
+    sorted_names = set()
+    protected = params | bisects | {'sorted', 'len', 'sum', 'abs', 'min', 'max', 'float'}
+    setup = []
+    for stmt in body:
+        if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
+                and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name)
+                and stmt.value.func.id == 'sorted' and len(stmt.value.args) == 1 and not stmt.value.keywords
+                and isinstance(stmt.value.args[0], ast.Name) and stmt.value.args[0].id in params
+                and stmt.targets[0].id not in protected - params):
+            sorted_names.add(stmt.targets[0].id)
+            setup.append(stmt)
+        else:
+            break
+    if not sorted_names:
+        return None
+    residual = ast.Module(body=body[len(setup):], type_ignores=[])
+    nodes = list(ast.walk(residual))
+    loops = [node for node in nodes if isinstance(node, (ast.comprehension, ast.For, ast.While, ast.AsyncFor))]
+    if len(loops) != 1 or not isinstance(loops[0], (ast.For, ast.comprehension)):
+        return None
+    loop = loops[0]
+    if (not isinstance(loop.iter, ast.Name) or loop.iter.id not in params | sorted_names
+            or not isinstance(loop.target, ast.Name) or loop.target.id in protected | sorted_names):
+        return None
+    if isinstance(loop, ast.comprehension) and loop.is_async:
+        return None
+    loop_nodes = set(ast.walk(loop)) if isinstance(loop, ast.For) else {
+        child for parent in nodes if isinstance(parent, (ast.ListComp, ast.GeneratorExp))
+        and loop in parent.generators for child in ast.walk(parent.elt)}
+    found = False
+    for node in nodes:
+        if isinstance(node, (ast.Lambda, ast.List, ast.Dict, ast.Set, ast.Slice, ast.Pow, ast.Yield, ast.YieldFrom)):
+            return None
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)) and node.id in protected | sorted_names:
+            return None
+        if isinstance(node, (ast.Subscript, ast.Attribute)) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            return None
+        if not isinstance(node, ast.Call):
+            continue
+        if not isinstance(node.func, ast.Name) or node.keywords:
+            return None
+        name = node.func.id
+        if name in bisects:
+            if (node not in loop_nodes or len(node.args) != 2 or not isinstance(node.args[0], ast.Name)
+                    or node.args[0].id not in sorted_names or not isinstance(node.args[1], ast.Name)
+                    or node.args[1].id != loop.target.id):
+                return None
+            found = True
+        elif name not in {'len', 'sum', 'abs', 'min', 'max', 'float'}:
+            return None
+        elif name in {'sum', 'min', 'max'} and node in loop_nodes and len(node.args) == 1:
+            # Reduction over a collection inside the loop has its own growing cost.
+            return None
+    if found:
+        return 3, 'Sorting and repeated binary search cost O(n log n) when the input lengths scale together.'
     return None
