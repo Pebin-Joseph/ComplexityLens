@@ -1,5 +1,11 @@
 # ComplexityLens evaluation
 
+## Indexed position lists
+
+For append-only dictionary buckets built with increasing indices from enumerate, the buckets are already sorted. A single build pass costs O(n) under ordinary hashing. A pass over q queries with a constant number of binary searches per query costs O(q log n) in the worst case, giving O(n + q log n). The analyzer displays O(n log n) under the contest convention that both lengths grow together. It checks the build and query structure, including imported aliases, and declines to apply this estimate if the query code mutates the index.
+
+ABC248 D now reports O(n log n). The first pass on the new ABC138 E example showed that a linear learned prediction can also hide a logarithmic search cost. Allowing the same structural evidence to correct that case raised it to O(n log n). ABC258 C remained correctly linear. The ABC241 D list-insertion control still misses its quadratic cost. The latter two examples were not used to tune the indexed-search rule. See the external audit for the exact solution variants and assumptions.
+
 ## Set construction and binary-search follow-up
 
 The Auto estimate now recognizes sorting followed by binary searches in a loop or comprehension, and construction of a set from a growing input under ordinary hashing assumptions. The static estimate is shown alongside the original learned scores when it corrects a constant-time prediction.

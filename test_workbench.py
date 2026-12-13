@@ -16,6 +16,22 @@ def analyze_structure(code):
 
 
 class WorkbenchTest(unittest.TestCase):
+    def test_position_list_evidence_requires_ordered_build_and_read_only_queries(self):
+        from contest_cost import cost_evidence
+
+        source = (
+            'from collections import defaultdict as buckets\n'
+            'from bisect import bisect_right as search\n'
+            'def count(values, queries):\n'
+            '    groups = buckets(list)\n'
+            '    for index, value in enumerate(values, 1):\n'
+            '        groups[value].append(index)\n'
+            '    return [search(groups[value], limit) for value, limit in queries]\n'
+        )
+        self.assertEqual(cost_evidence(ast.parse(source))[0], 3)
+        self.assertIsNone(cost_evidence(ast.parse(source.replace('append(index)', 'append(-index)'))))
+        self.assertIsNone(cost_evidence(ast.parse(source.replace('    return [', '    groups.clear()\n    return ['))))
+
     def test_linearithmic_adjustment_only_redistributes_the_competing_pair(self):
         import numpy as np
         from linearithmic import adjust, cues

@@ -3,7 +3,78 @@
 import ast
 
 
-def cost_evidence(tree):
+def indexed_position_cost(tree, fn, params, bisects):
+    """Track append-only buckets built from increasing enumeration indices."""
+    mapping, build, *queries = fn.body if len(fn.body) >= 3 else (None, None)
+    factories = {alias.asname or alias.name for node in tree.body if isinstance(node, ast.ImportFrom)
+                 and node.module == 'collections' and node.level == 0 for alias in node.names
+                 if alias.name == 'defaultdict'}
+    if not (isinstance(mapping, ast.Assign) and len(mapping.targets) == 1
+            and isinstance(mapping.targets[0], ast.Name) and isinstance(mapping.value, ast.Call)
+            and isinstance(mapping.value.func, ast.Name) and mapping.value.func.id in factories
+            and not mapping.value.keywords and len(mapping.value.args) == 1
+            and isinstance(mapping.value.args[0], ast.Name) and mapping.value.args[0].id == 'list'
+            and isinstance(build, ast.For) and not build.orelse and len(build.body) == 1
+            and isinstance(build.target, ast.Tuple) and len(build.target.elts) == 2
+            and all(isinstance(item, ast.Name) for item in build.target.elts)):
+        return None
+    bucket = mapping.targets[0].id
+    index, key = (item.id for item in build.target.elts)
+    protected = factories | bisects | params | {'enumerate', 'list', 'len'}
+    if len({bucket, index, key}) != 3 or {bucket, index, key} & protected or params & (factories | {'list', 'enumerate'}):
+        return None
+    iterator = build.iter
+    if not (isinstance(iterator, ast.Call) and isinstance(iterator.func, ast.Name)
+            and iterator.func.id == 'enumerate' and not iterator.keywords and 1 <= len(iterator.args) <= 2
+            and isinstance(iterator.args[0], ast.Name) and iterator.args[0].id in params
+            and (len(iterator.args) == 1 or isinstance(iterator.args[1], ast.Constant)
+                 and type(iterator.args[1].value) is int)):
+        return None
+    append = build.body[0]
+    expected = ast.parse(f'{bucket}[{key}].append({index})').body[0]
+    if ast.dump(append) != ast.dump(expected):
+        return None
+    nodes = list(ast.walk(ast.Module(body=queries, type_ignores=[])))
+    loops = [n for n in nodes if isinstance(n, (ast.For, ast.AsyncFor, ast.While, ast.comprehension))]
+    if len(loops) != 1 or not isinstance(loops[0], (ast.For, ast.comprehension)):
+        return None
+    loop = loops[0]
+    if (not isinstance(loop.iter, ast.Name) or loop.iter.id not in params
+            or any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id in protected | {bucket}
+                   for n in ast.walk(loop.target))):
+        return None
+    if isinstance(loop, ast.comprehension) and loop.is_async:
+        return None
+    repeated = set(ast.walk(loop)) if isinstance(loop, ast.For) else {
+        child for n in nodes if isinstance(n, (ast.ListComp, ast.GeneratorExp))
+        and loop in n.generators for child in ast.walk(n.elt)}
+    found = False
+    for node in nodes:
+        if isinstance(node, (ast.Lambda, ast.Slice, ast.Pow, ast.Yield, ast.YieldFrom)):
+            return None
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)) and node.id in protected | {bucket}:
+            return None
+        if isinstance(node, (ast.Subscript, ast.Attribute)) and not isinstance(node.ctx, ast.Load):
+            return None
+        if not isinstance(node, ast.Call):
+            continue
+        if not isinstance(node.func, ast.Name) or node.keywords:
+            return None
+        if node.func.id in bisects:
+            first = node.args[0] if len(node.args) == 2 else None
+            if (node not in repeated or not isinstance(first, ast.Subscript)
+                    or not isinstance(first.value, ast.Name) or first.value.id != bucket):
+                return None
+            found = True
+        elif node.func.id != 'len' or len(node.args) != 1:
+            return None
+    if found:
+        return 3, ('Building ordered position lists takes O(n) under ordinary hashing. Each query searches '
+                   'a bucket in O(log n), giving O(n + q log n), or O(n log n) when both lengths scale together.')
+    return None
+
+
+def cost_evidence(tree, *, indexed_only=False):
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
     if len(functions) != 1 or any(not isinstance(n, (ast.ImportFrom, ast.FunctionDef)) for n in tree.body):
         return None
@@ -13,6 +84,12 @@ def cost_evidence(tree):
     params = {arg.arg for arg in fn.args.args}
     if params & {'sorted', 'len', 'min', 'set', 'sum', 'max', 'abs', 'float'}:
         return None
+    bisects = {alias.asname or alias.name for node in tree.body if isinstance(node, ast.ImportFrom)
+               and node.module == 'bisect' and node.level == 0 for alias in node.names
+               if alias.name in {'bisect', 'bisect_left', 'bisect_right'}}
+    indexed = indexed_position_cost(tree, fn, params, bisects) if bisects and not params & bisects else None
+    if indexed_only or indexed:
+        return indexed
     body = fn.body
     if not isinstance(body[-1], ast.Return):
         return None
@@ -39,9 +116,6 @@ def cost_evidence(tree):
             for node in ast.walk(expr)):
         return 2, 'Building a set visits every input item, assuming ordinary hashing.'
 
-    bisects = {alias.asname or alias.name for node in tree.body if isinstance(node, ast.ImportFrom)
-               and node.module == 'bisect' and node.level == 0 for alias in node.names
-               if alias.name in {'bisect', 'bisect_left', 'bisect_right'}}
     if not bisects or params & bisects:
         return None
     sorted_names = set()

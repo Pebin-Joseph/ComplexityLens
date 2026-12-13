@@ -111,8 +111,10 @@ def main():
             scores = (contest.predict(rows[index]['src'], features, vectors[index:index+1], branches)
                       if contest and not adapted else np.mean([v.astype(float) for v in branches.values()], axis=0))
             top = scores.argmax()
-            evidence = cost_evidence(tree) if top == 0 and not adapted else None
-            after.append(adapted['label'] if adapted else LABELS[evidence[0] if evidence else top])
+            selected = adapted['index'] if adapted else top
+            evidence = (cost_evidence(tree, indexed_only=selected == 2)
+                        if selected == 0 or (not adapted and selected == 2) else None)
+            after.append(LABELS[evidence[0]] if evidence else adapted['label'] if adapted else LABELS[top])
             truth.append(LABELS[CLASSES.index(entry['class'])])
             routed += int(adapted is not None)
     def metrics(guesses):

@@ -95,11 +95,52 @@ def frequency(values, queries):
 ]
 
 
+INDEX_CHECKS = [
+    ('abc138_e', 'O(n log n)', 'Source and target lengths scale together', 0, '''from bisect import bisect_right as search
+from collections import defaultdict as buckets
+def consumed(source, target):
+    locations = buckets(list)
+    for idx, letter in enumerate(source):
+        locations[letter].append(idx)
+    rounds = 0
+    cursor = -1
+    for letter in target:
+        if letter not in locations:
+            return -1
+        candidate = search(locations[letter], cursor)
+        if candidate == len(locations[letter]):
+            candidate = 0
+            rounds += 1
+        cursor = locations[letter][candidate]
+    return rounds*len(source)+cursor+1''', ('consumed', ('abc', 'cabca'), 7)),
+    ('abc258_c', 'O(n)', 'n is string length plus number of queries', 0, '''def rotation(text, queries):
+    shift = 0
+    answer = []
+    for kind, x in queries:
+        if kind == 1:
+            shift = (shift+x) % len(text)
+        else:
+            answer.append(text[(x-1-shift) % len(text)])
+    return answer''', ('rotation', ('abc', [(1,1),(2,1),(2,3)]), ['c','b'])),
+    ('abc241_d', 'O(n²)', 'List insertion can shift O(n) elements per operation', 0, '''from bisect import bisect_left, bisect_right, insort
+def process(queries):
+    ordered = []
+    answers = []
+    for kind, x, k in queries:
+        if kind == 1:
+            insort(ordered, x)
+        else:
+            i = bisect_right(ordered,x)-k if kind == 2 else bisect_left(ordered,x)+k-1
+            answers.append(ordered[i] if 0 <= i < len(ordered) else -1)
+    return answers''', ('process', ([(1,2,0),(1,4,0),(2,4,2),(3,3,1)],), [2,4])),
+]
+
+
 def main():
     folder = Path(__file__).parent / 'models'
     lab = Lab(folder)
     results = []
-    for problem, expected, assumptions, _, source, (function, args, answer) in CASES + FRESH + NEXT:
+    for problem, expected, assumptions, _, source, (function, args, answer) in CASES + FRESH + NEXT + INDEX_CHECKS:
         scope = {}
         exec(compile(source, problem, 'exec'), scope)
         assert scope[function](*args) == answer
@@ -108,11 +149,12 @@ def main():
         old_route = result['classroom'] or result['contest']
         contest_id = 'abc077' if problem == 'arc084_a' else problem.split('_')[0]
         # These two estimates already had static corrections in the prior release.
-        baseline = {'abc231_c': 'O(n log n)', 'abc081_b': 'O(n)'}.get(problem, old_route['label'])
+        baseline = {'abc231_c': 'O(n log n)', 'abc081_b': 'O(n)', 'arc084_a': 'O(n log n)',
+                    'abc212_c': 'O(n log n)', 'abc154_c': 'O(n)', 'abc085_b': 'O(n)'}.get(problem, old_route['label'])
         results.append(dict(problem=problem, expected=expected, assumptions=assumptions, before=baseline,
                             after=route['label'], contest_before=result['contest']['label'],
                             contest_after=result['contest']['label'], classroom=result['classroom'] is not None,
-                            fresh=any(case[0] == problem for case in NEXT),
+                            fresh=any(case[0] == problem for case in INDEX_CHECKS),
                             source_url=f'https://atcoder.jp/contests/{contest_id}/tasks/{problem}?lang=en'))
     (folder / 'unseen_contests.json').write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding='utf8')
     for row in results:

@@ -75,7 +75,7 @@
     "problem": "arc084_a",
     "expected": "O(n log n)",
     "assumptions": "Three arrays of length n",
-    "before": "O(1)",
+    "before": "O(n log n)",
     "after": "O(n log n)",
     "contest_before": "O(1)",
     "contest_after": "O(1)",
@@ -87,7 +87,7 @@
     "problem": "abc154_c",
     "expected": "O(n)",
     "assumptions": "Average constant-time hashing",
-    "before": "O(1)",
+    "before": "O(n)",
     "after": "O(n)",
     "contest_before": "O(1)",
     "contest_after": "O(1)",
@@ -111,7 +111,7 @@
     "problem": "abc212_c",
     "expected": "O(n log n)",
     "assumptions": "Both input lengths scale together",
-    "before": "O(1)",
+    "before": "O(n log n)",
     "after": "O(n log n)",
     "contest_before": "O(1)",
     "contest_after": "O(1)",
@@ -123,12 +123,12 @@
     "problem": "abc085_b",
     "expected": "O(n)",
     "assumptions": "One hash insertion per diameter under ordinary hashing",
-    "before": "O(1)",
+    "before": "O(n)",
     "after": "O(n)",
     "contest_before": "O(1)",
     "contest_after": "O(1)",
     "classroom": true,
-    "fresh": true,
+    "fresh": false,
     "source_url": "https://atcoder.jp/contests/abc085/tasks/abc085_b?lang=en"
   },
   {
@@ -140,7 +140,7 @@
     "contest_before": "O(1)",
     "contest_after": "O(1)",
     "classroom": true,
-    "fresh": true,
+    "fresh": false,
     "source_url": "https://atcoder.jp/contests/abc205/tasks/abc205_c?lang=en"
   },
   {
@@ -148,11 +148,47 @@
     "expected": "O(n log n)",
     "assumptions": "Input and query counts scale together",
     "before": "O(1)",
+    "after": "O(n log n)",
+    "contest_before": "O(1)",
+    "contest_after": "O(1)",
+    "classroom": false,
+    "fresh": false,
+    "source_url": "https://atcoder.jp/contests/abc248/tasks/abc248_d?lang=en"
+  },
+  {
+    "problem": "abc138_e",
+    "expected": "O(n log n)",
+    "assumptions": "Source and target lengths scale together",
+    "before": "O(n)",
+    "after": "O(n log n)",
+    "contest_before": "O(n)",
+    "contest_after": "O(n)",
+    "classroom": false,
+    "fresh": true,
+    "source_url": "https://atcoder.jp/contests/abc138/tasks/abc138_e?lang=en"
+  },
+  {
+    "problem": "abc258_c",
+    "expected": "O(n)",
+    "assumptions": "n is string length plus number of queries",
+    "before": "O(n)",
+    "after": "O(n)",
+    "contest_before": "O(1)",
+    "contest_after": "O(1)",
+    "classroom": true,
+    "fresh": true,
+    "source_url": "https://atcoder.jp/contests/abc258/tasks/abc258_c?lang=en"
+  },
+  {
+    "problem": "abc241_d",
+    "expected": "O(n²)",
+    "assumptions": "List insertion can shift O(n) elements per operation",
+    "before": "O(1)",
     "after": "O(1)",
     "contest_before": "O(1)",
     "contest_after": "O(1)",
     "classroom": false,
     "fresh": true,
-    "source_url": "https://atcoder.jp/contests/abc248/tasks/abc248_d?lang=en"
+    "source_url": "https://atcoder.jp/contests/abc241/tasks/abc241_d?lang=en"
   }
 ]
