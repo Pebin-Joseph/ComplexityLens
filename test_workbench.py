@@ -1,0 +1,140 @@
+"""Checks for normal analyzer entry points and conservative AST rules."""
+
+import ast
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from app import InputError, Lab, function_outline, parse_source
+from structure import FEATURES, extract
+from symbolic import estimate
+
+
+def analyze_structure(code):
+    return extract(ast.parse(code))[1]
+
+
+class WorkbenchTest(unittest.TestCase):
+    def test_linearithmic_adjustment_only_redistributes_the_competing_pair(self):
+        import numpy as np
+        from linearithmic import adjust, cues
+
+        flags = cues('def scan(data):\n    return sorted(data)')
+        scores = np.array([.1, .05, .4, .3, .1, .03, .02])
+        result = adjust(scores, flags, np.array([.75, 0, 0]))
+        self.assertEqual(result.argmax(), 3)
+        self.assertAlmostEqual(result[2] + result[3], scores[2] + scores[3])
+        np.testing.assert_array_equal(result[[0, 1, 4, 5, 6]], scores[[0, 1, 4, 5, 6]])
+        unrelated = scores[[2, 1, 0, 3, 4, 5, 6]]
+        np.testing.assert_array_equal(adjust(unrelated, flags, np.array([.75, 0, 0])), unrelated)
+
+    def test_function_outline_preserves_decorated_nested_source(self):
+        source = 'class C:\n    @staticmethod\n    def f():\n        def inner():\n            return 1\n        return inner()'
+        outline = function_outline(source)['functions']
+        self.assertEqual([(entry['name'], entry['start'], entry['end']) for entry in outline],
+                         [('C.f', 2, 6), ('C.f.inner', 4, 5)])
+        fragment = function_outline(source, 3)['source']
+        self.assertTrue(fragment.startswith('@staticmethod'))
+        self.assertIsInstance(ast.parse(fragment).body[0], ast.FunctionDef)
+        with self.assertRaises(InputError):
+            function_outline(source, 1)
+
+    def test_invalid_source_reports_location_and_never_needs_checkpoint(self):
+        with TemporaryDirectory() as directory, self.assertRaises(InputError) as caught:
+            Lab(Path(directory)).analyze('def incomplete(:\n    pass')
+        self.assertEqual(caught.exception.line, 1)
+        self.assertIsNotNone(caught.exception.column)
+
+    def test_rejects_empty_and_oversized(self):
+        for text in ('', '# Comment only', 'a' * 32769):
+            with self.subTest(text=text[:20]), self.assertRaises(InputError):
+                parse_source(text)
+
+    def test_analysis_does_not_execute_code(self):
+        sample = "raise RuntimeError('This must never be executed.')"
+        with TemporaryDirectory() as directory, self.assertRaises(FileNotFoundError):
+            Lab(Path(directory)).analyze(sample)
+
+    def test_loop_nesting_distinguishes_fixed_bounds(self):
+        data = analyze_structure('for value in values:\n    for i in range(8):\n        total += i')
+        self.assertEqual(data['features']['loop depth'], 2)
+        self.assertEqual(data['features']['growing loop depth'], 1)
+        self.assertEqual(len(data['features']), len(FEATURES))
+        self.assertEqual(data['evidence'][1]['line'], 2)
+
+    def test_membership_rules_require_evidence(self):
+        yes = 'def test(values: list, queries):\n    for x in queries:\n        if x in values:\n            return x'
+        self.assertEqual(analyze_structure(yes)['findings'][0]['line'], 3)
+        self.assertFalse(analyze_structure(yes.replace(': list', ': set'))['findings'])
+        self.assertFalse(analyze_structure(yes.replace('if x in values:', 'values.append(x)\n        if x in values:'))['findings'])
+        self.assertFalse(analyze_structure(yes.replace(': list', ''))['findings'])
+
+    def test_sort_and_prefix_sum_require_stable_data(self):
+        template = 'def test(values: list, queries):\n    for a, b in queries:\n        result = %s'
+        self.assertEqual(analyze_structure(template % 'sorted(values)')['findings'][0]['title'], 'Reuse a stable sorted view')
+        self.assertEqual(analyze_structure(template % 'sum(values[a:b])')['findings'][0]['title'], 'Precompute prefix sums')
+        appended = (template % 'sum(values[a:b])').replace('result = sum(values[a:b])', 'results.append(sum(values[a:b]))')
+        self.assertEqual(analyze_structure(appended)['findings'][0]['title'], 'Precompute prefix sums')
+        self.assertFalse(analyze_structure(template % 'sum(values[a:b:2])')['findings'])
+        self.assertFalse(analyze_structure(template % 'sorted(values, key=custom)')['findings'])
+
+    def test_queue_and_recursion_rules(self):
+        queue = 'left = []\nwhile left:\n    left.pop(0)'
+        self.assertEqual(analyze_structure(queue)['findings'][0]['line'], 3)
+        self.assertFalse(analyze_structure(queue.replace('[]', '{}'))['findings'])
+        recur = 'def f(n):\n    if n < 2:\n        return n\n    return f(n - 1) + f(n - 2)'
+        self.assertEqual(analyze_structure(recur)['findings'][0]['title'], 'Cache overlapping recursive states')
+        self.assertFalse(analyze_structure(recur.replace('f(n - 2)', '1'))['findings'])
+
+    def test_saved_split_contains_no_repeated_problems_or_exact_asts(self):
+        path = Path(__file__).parent / 'models' / 'split_manifest.json'
+        if not path.is_file():
+            self.skipTest('Run train.py to produce the pinned split manifest.')
+        manifest = json.loads(path.read_text(encoding='utf-8'))
+        for field in ('problem', 'group', 'ast_sha256'):
+            used = set()
+            for entries in manifest.values():
+                keys = {entry[field] for entry in entries}
+                self.assertFalse(keys & used, field)
+                used.update(keys)
+
+    def test_trained_inference_contract(self):
+        directory = Path(__file__).parent / 'models'
+        if not (directory / 'heads.npz').is_file():
+            self.skipTest('Run train.py to produce the trained checkpoint.')
+        lab = Lab(directory)
+        result = lab.analyze('def sum_all(values):\n    return sum(values)\n')
+        self.assertEqual(set(result['models']), {'ast', 'codebert', 'hybrid'})
+        for model in result['models'].values():
+            self.assertEqual(len(model['probabilities']), 7)
+            self.assertAlmostEqual(sum(model['probabilities']), 1, places=6)
+        with self.assertRaises(ValueError):
+            lab.analyze('\n'.join('x = x + 1' for _ in range(700)))
+
+    def test_classroom_routing_uses_source_and_defers_on_external_calls(self):
+        directory = Path(__file__).parent / 'models'
+        if not (directory / 'classroom.npz').is_file():
+            self.skipTest('Build the classroom training bank first.')
+        lab = Lab(directory)
+        result = lab.analyze('def shifted_total(entries):\n    s = 7\n    for entry in entries:\n        s += entry - 3\n    return s')
+        self.assertEqual(result['classroom']['label'], 'O(n)')
+        self.assertAlmostEqual(sum(result['classroom']['probabilities']), 1)
+        self.assertIsNone(lab.analyze('def hidden(x):\n    return another_algorithm(x)')['classroom'])
+
+    def test_symbolic_bounds_and_abstention(self):
+        cases = {
+            'def lookup(xs: list, keys):\n    for key in keys:\n        if key in xs:\n            return 1\n    return 0': 'O(n · m)',
+            'def fixed(xs):\n    total = 0\n    for x in xs:\n        for i in range(8):\n            total += i + x\n    return total': 'O(n)',
+            'def halve(n):\n    while n > 1:\n        n //= 2\n    return n': 'O(log n)',
+            'def sort(xs):\n    ys = sorted(xs)\n    return ys[0]': 'O(n · log n)',
+            'def seq(xs):\n    total = 0\n    for value in [sum(xs)]:\n        total += value\n    return total': 'O(n)',
+        }
+        for snippet, bound in cases.items():
+            with self.subTest(snippet=snippet):
+                self.assertEqual(estimate(ast.parse(snippet))['bound'], bound)
+        self.assertIsNone(estimate(ast.parse('def uncertain(xs):\n    return unknown(xs)')))
+
+
+if __name__ == '__main__':
+    unittest.main()

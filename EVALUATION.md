@@ -1,0 +1,106 @@
+# ComplexityLens evaluation
+
+## Linear versus linearithmic follow-up
+
+The prior contest classifier assigned O(n) to 26 submissions labeled O(n log n). Thirteen ranked both classes in the top two. Twenty-three lacked all three direct cues checked here, which are an apparent input-dependent sort, a bisect call inside iteration or a heap push or pop inside iteration. These cues are syntactic and do not establish the size of the collection or propagate across helper calls.
+
+Inspection showed different causes. Codeforces 957C calls bisect inside a helper and invokes that helper in a loop. For the submitted Codeforces 160A code, repeated max, removal and summation over a shrinking list can take quadratic work. The Codeforces 981B submission uses dictionary updates and no sorting, consistent with expected linear work under ordinary hashing assumptions. The latter two cases suggest that the benchmark category and the submitted implementation can differ.
+
+The validation-selected adjustment adds 0.75 to the linearithmic versus linear log odds when the original top two are those classes and the source contains an apparent nonliteral sort. The search also considered repeated bisect and heap cues, with validation selecting zero weight for both. Validation accuracy increased from 53.27% to 53.65%. On the reused 504-row Codeforces test split, the targeted confusion fell from 26 to 24, the reverse confusion stayed at four, and accuracy rose from 63.69% to 64.09%. No settings were selected with the external cases.
+
+| External AtCoder task | Expected | Previous Auto | Adjusted Auto |
+| --- | --- | --- | --- |
+| ABC137 D | O(n log n) | O(n log n) | O(n log n) |
+| ABC213 C | O(n log n) | O(n log n) | O(n log n) |
+| ABC231 C | O(n log n) | O(1) | O(1) |
+| ABC166 C | O(n) | O(n) | O(n) |
+| ABC081 B | O(n) | O(1) | O(1) |
+| ABC193 B | O(n) | O(n) | O(n) |
+
+These are original solution snippets for six problem IDs outside the Codeforces corpus. Both versions scored 4/6 overall and 2/3 on the O(n log n) cases. For ABC137 D and ABC231 C, the two input counts are assumed to grow together. ABC166 C uses vertices plus edges as the input size. ABC081 B assumes the bounded integer width specified by the task. The problem references and exact snippets are in the reproducible external audit.
+
+    python train_linearithmic.py codecomplex-python.jsonl embeddings.npz
+    python audit_unseen_contests.py
+    python audit_classroom.py codecomplex-python.jsonl embeddings.npz
+
+## Contest accuracy update
+
+A ridge classifier combines 1,100 normalized token n-grams, 45 AST features and the frozen CodeBERT embedding. The vocabulary and feature scaling come from training data. Validation accuracy selected a ridge penalty of 30 and a 50/50 blend with the existing three-head ensemble. The fitted model scored 53.27% validation accuracy and 63.69% accuracy on the 504 previously used contest test rows.
+
+| Contest prediction | Accuracy | Macro-F1 |
+| --- | ---: | ---: |
+| Original hybrid | 59.52% | 51.35% |
+| Existing ensemble | 61.90% | 53.47% |
+| New classifier blend | 63.69% | 54.61% |
+
+| True class | Incorrect prediction | Original hybrid | New blend |
+| --- | --- | ---: | ---: |
+| O(n log n) | O(n) | 32 | 26 |
+| NP-hard* | O(n²) | 18 | 12 |
+| O(n) | O(n²) | 15 | 9 |
+| O(n) | O(1) | 13 | 8 |
+| O(n³) | O(n²) | 13 | 6 |
+
+The comparison reuses a previously inspected problem-group test split. A fresh problem-group benchmark would give a stronger estimate of generalization.
+
+## Simple Python audit
+
+The original hybrid returned constant time for ten of eleven example-library functions. A supervised classroom adapter now uses 15 structural counts, an independent-input indicator, input-dependent comprehension depth, a loop-counter reset indicator and the original hybrid's score vector. Each of the nearest three distinct template groups contributes an inverse-distance vote. It falls back when the input is outside the supported subset, the nearest distance exceeds 3, or the winning vote share is below 64%. The rule uses only the submitted source, the trained models and the training bank. Example IDs and reference answers are used for scoring the audit.
+
+| Source of examples | Original hybrid correct | Auto correct |
+| --- | ---: | ---: |
+| Example library used to diagnose the issue | 1 / 11 | 11 / 11 |
+| Development cases used to refine routing and training | 4 / 16 | 16 / 16 |
+| Earlier check set, now used for development | 2 / 10 | 10 / 10 |
+| Fresh follow-up cases | 0 / 6 | 6 / 6 |
+
+These counts use exact category matches, normalizing input-variable names. Classroom labels include exponential and two-input product growth, which the original seven-class head cannot express. Across the eight library cases within the original label set, the improvement was 1/8 to 8/8. The audit checks that the full ASTs of evaluated functions differ from the training ASTs. Several cases intentionally share algorithmic patterns with the templates. This is a small authored evaluation under built-in sequence and unit-cost scalar assumptions.
+
+The first classroom version missed a two-input generator and linear recursion and overrode a correct binary-search estimate. Training added generator and linear-recursion templates. The router now defers on unfamiliar while-loop updates. The previous version missed a same-input quadratic list comprehension and a linear outer loop with a halving inner loop. Both previously fell back to the hybrid. The revised classifier predicts both correctly after training on additional comprehension and geometric-loop patterns. The six new checks include fixed-width, independent-input and shared-counter controls. These small related examples assess the targeted behaviors.
+
+On the 504 contest test submissions the classroom route activated zero times. The contest update above supplies the fallback estimate. The separate ensemble and token classifiers have their own benchmark results below.
+
+## Token sequence experiment
+
+A separate ridge classifier uses normalized Python token unigrams, bigrams and trigrams alongside the original 45 AST features. Training selects the 1,200 most widely occurring token sequences on the 2,337 training submissions and computes their TF-IDF weights. Most user-defined identifiers share an ID token, while keywords, built-in names and attribute names are retained. This representation captures short local sequences. [Feature extraction reference](https://scikit-learn.org/stable/modules/feature_extraction.html#text-feature-extraction)
+
+Validation macro-F1 for ridge penalties 0.1, 1 and 10 was 43.82%, 42.40% and 44.20%, respectively. The validation-selected penalty of 10 gave 54.57% macro-F1 and 62.70% accuracy on the 504 previously used test rows. The equal-weight ensemble scored 52.28% validation macro-F1 and 53.47% test macro-F1. The ordering changes across splits, so the product presents this classifier as an additional estimate. Its linear decision scores have no probability calibration.
+
+## Original neural and structural baselines
+
+Among the three original heads, AST-only had the highest held-out macro-F1. Fusion improved on CodeBERT-only by 1.68 percentage points and trailed AST-only by 2.01 points. The project's 65% macro-F1 target remains open.
+
+| Model | Validation macro-F1 | Held-out macro-F1 | Held-out accuracy | Held-out calibration error |
+| --- | ---: | ---: | ---: | ---: |
+| AST only | 48.94% | 53.36% | 61.71% | 11.72% |
+| CodeBERT only | 45.24% | 49.67% | 56.35% | 4.23% |
+| CodeBERT + AST | 51.23% | 51.35% | 59.52% | 6.11% |
+
+Each head was selected on validation macro-F1, then evaluated on the same 504 held-out samples from 40 problem groups. Scores are descriptive for this split. Calibration error uses ten equal-width top-score bins.
+
+## Dataset flow
+
+| Step | Rows |
+| --- | ---: |
+| Published Python rows | 4,900 |
+| Excluded above the 512-token limit | 1,198 |
+| Redundant AST duplicates removed | 240 |
+| Rows removed because exact AST duplicates had conflicting labels | 101 |
+| Usable rows | 3,361 |
+| Training | 2,337 |
+| Validation | 520 |
+| Held-out test | 504 |
+
+## Where the hybrid struggled
+
+| True category | Predicted category | Test rows |
+| --- | --- | ---: |
+| O(n log n) | O(n) | 32 |
+| NP-hard* | O(n²) | 18 |
+| O(n) | O(n²) | 15 |
+| O(n) | O(1) | 13 |
+| O(n³) | O(n²) | 13 |
+
+The linearithmic-to-linear errors are a useful case to investigate. Code that only counts visible loops can miss costs introduced by sorting, repeated searches, or imported operations. The confusion matrix records these mistakes at the class level. Identifying the causes of individual errors requires reviewing the upstream rows using the split manifest.
+
+The Model Lab includes per-class precision, recall, F1 and support, a confusion matrix for each branch, and mean rank error within the six ordered Big-O categories. The benchmark’s seventh label, NP-hard*, is excluded from that rank-distance calculation. The app’s no-truncation policy also limits this experiment to snippets within 512 tokens.

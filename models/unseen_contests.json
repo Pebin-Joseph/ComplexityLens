@@ -1,0 +1,68 @@
+[
+  {
+    "problem": "abc137_d",
+    "expected": "O(n log n)",
+    "assumptions": "N jobs and M days, N and M scale together",
+    "before": "O(n log n)",
+    "after": "O(n log n)",
+    "contest_before": "O(n log n)",
+    "contest_after": "O(n log n)",
+    "classroom": false,
+    "source_url": "https://atcoder.jp/contests/abc137/tasks/abc137_d?lang=en"
+  },
+  {
+    "problem": "abc213_c",
+    "expected": "O(n log n)",
+    "assumptions": "Sorting up to N distinct row and column coordinates",
+    "before": "O(n log n)",
+    "after": "O(n log n)",
+    "contest_before": "O(n log n)",
+    "contest_after": "O(n log n)",
+    "classroom": false,
+    "source_url": "https://atcoder.jp/contests/abc213/tasks/abc213_c?lang=en"
+  },
+  {
+    "problem": "abc231_c",
+    "expected": "O(n log n)",
+    "assumptions": "Sorting N heights and Q searches, N and Q scale together",
+    "before": "O(1)",
+    "after": "O(1)",
+    "contest_before": "O(1)",
+    "contest_after": "O(1)",
+    "classroom": false,
+    "source_url": "https://atcoder.jp/contests/abc231/tasks/abc231_c?lang=en"
+  },
+  {
+    "problem": "abc166_c",
+    "expected": "O(n)",
+    "assumptions": "n denotes the combined number of vertices and edges",
+    "before": "O(n)",
+    "after": "O(n)",
+    "contest_before": "O(1)",
+    "contest_after": "O(1)",
+    "classroom": true,
+    "source_url": "https://atcoder.jp/contests/abc166/tasks/abc166_c?lang=en"
+  },
+  {
+    "problem": "abc081_b",
+    "expected": "O(n)",
+    "assumptions": "Values have the problem’s bounded integer width",
+    "before": "O(1)",
+    "after": "O(1)",
+    "contest_before": "O(1)",
+    "contest_after": "O(1)",
+    "classroom": false,
+    "source_url": "https://atcoder.jp/contests/abc081/tasks/abc081_b?lang=en"
+  },
+  {
+    "problem": "abc193_b",
+    "expected": "O(n)",
+    "assumptions": "One scan across N shops",
+    "before": "O(n)",
+    "after": "O(n)",
+    "contest_before": "O(1)",
+    "contest_after": "O(1)",
+    "classroom": true,
+    "source_url": "https://atcoder.jp/contests/abc193/tasks/abc193_b?lang=en"
+  }
+]

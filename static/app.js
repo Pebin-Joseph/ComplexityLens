@@ -1,0 +1,1196 @@
+'use strict';
+
+const $ = id => document.getElementById(id);
+const source = $('source');
+const percent = (score, digits = 1) => (score * 100).toFixed(digits) + '%';
+const count = value => Intl.NumberFormat('en').format(value);
+const MODES = { hybrid: 'Hybrid', codebert: 'CodeBERT', ast: 'AST only' };
+const ROUTES = { analyzer: 'Analyzer', functions: 'Function explorer', examples: 'Example library', growth: 'Growth explorer', models: 'Model lab', experiments: 'Experiment lab', guide: 'Project guide' };
+const COLORS = { ast: '#a78bed', codebert: '#7655d7', hybrid: '#5e3dc9' };
+const state = { page: 'analyzer', key: null, ready: false, busy: false, sample: null, name: '', mode: 'auto',
+  tab: 'evidence', report: null, history: [], line: 0, filter: 'All examples', evaluation: null, evalMode: 'hybrid' };
+
+function el(tag, className, content) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (content !== undefined) node.textContent = content;
+  return node;
+}
+
+function button(label, action, styles = 'button button-small') {
+  const element = el('button', styles, label);
+  element.type = 'button';
+  element.addEventListener('click', action);
+  return element;
+}
+
+function link(label, href, styles = '') {
+  const element = el('a', styles, label);
+  element.href = href;
+  return element;
+}
+
+function selectMode(mode) {
+  state.mode = mode;
+  renderPrediction();
+}
+
+const keywords = new Set('and as assert async await break case class continue def del elif else except False finally for from global if import in is lambda match None nonlocal not or pass raise return True try while with yield'.split(' '));
+const builtins = new Set('range len enumerate zip list set dict tuple sorted min max sum any all int str print bool'.split(' '));
+const syntaxPattern = /#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b[0-9]+(?:\.[0-9]+)?\b|\b[A-Za-z_]\w*\b/g;
+
+function renderEditor() {
+  const code = source.value.split('\n');
+  const lines = document.createDocumentFragment();
+  const numbers = document.createDocumentFragment();
+  const visible = code.slice(0, 2000);
+  for (const [index, text] of visible.entries()) {
+    const active = state.line === index + 1;
+    const rendered = el('span', 'code-line' + (active ? ' active-line' : ''));
+    let cursor = 0;
+    for (const match of text.matchAll(syntaxPattern)) {
+      rendered.append(text.slice(cursor, match.index));
+      const token = match[0];
+      let kind = '';
+      if (token.startsWith('#')) kind = 'comment';
+      else if (token.startsWith('"') || token.startsWith("'")) kind = 'string';
+      else if (/^\d/.test(token)) kind = 'number';
+      else if (keywords.has(token)) kind = 'keyword';
+      else if (builtins.has(token)) kind = 'builtin';
+      rendered.append(kind ? el('span', 'syntax-' + kind, token) : token);
+      cursor = match.index + token.length;
+    }
+    rendered.append(text.slice(cursor) || '\u200b');
+    lines.append(rendered);
+    numbers.append(el('div', active ? 'active-line' : '', String(index + 1)));
+  }
+  if (visible.length < code.length) lines.append(el('span', '', code.slice(visible.length).join('\n')));
+  $('highlight').replaceChildren(lines);
+  $('line-numbers').replaceChildren(numbers);
+  $('source-size').textContent = code.length + (code.length === 1 ? ' line' : ' lines') + ' · ' + count(new TextEncoder().encode(source.value).length) + ' bytes';
+  syncScroll();
+}
+
+function syncScroll() {
+  $('highlight').scrollTop = source.scrollTop;
+  $('highlight').scrollLeft = source.scrollLeft;
+  $('line-numbers').scrollTop = source.scrollTop;
+}
+
+function jumpToLine(line) {
+  const lines = source.value.split('\n');
+  if (line < 1 || line > lines.length) return;
+  state.line = line;
+  renderEditor();
+  const start = lines.slice(0, line - 1).reduce((total, item) => total + item.length + 1, 0);
+  source.focus({ preventScroll: true });
+  source.setSelectionRange(start, start + lines[line - 1].length);
+  source.scrollTop = Math.max(0, (line - 3) * 23);
+  syncScroll();
+  for (const item of document.querySelectorAll('.evidence-item')) item.setAttribute('aria-pressed', String(Number(item.dataset.line) === line));
+  $('code-shell').scrollIntoView({ block: 'nearest', behavior: 'instant' });
+}
+
+function showError(message, line, column) {
+  const box = $('analysis-error');
+  box.hidden = !message;
+  box.replaceChildren();
+  if (message) box.append(el('strong', '', line ? 'Line ' + line + (column ? ', column ' + column : '') + ' · ' : ''), el('span', '', message));
+  if (message && line) box.append(button('Go to line', () => jumpToLine(line), 'ghost'));
+}
+
+function replaceSource(code, name, sample = null, report = null) {
+  source.value = code;
+  source.scrollTop = 0;
+  source.scrollLeft = 0;
+  state.line = 0;
+  state.name = name;
+  state.sample = sample;
+  state.report = report;
+  $('sample-select').value = sample ? sample.id : '';
+  $('editor-title').textContent = name;
+  showError('');
+  renderEditor();
+  renderReport();
+}
+
+function loadExample(example, run = true) {
+  replaceSource(example.code, example.file, example);
+  state.mode = 'auto';
+  state.tab = 'evidence';
+  renderReport();
+  if (run) analyze();
+}
+
+function setBusy(value) {
+  state.busy = value;
+  $('analyze').disabled = value;
+  $('analyze').lastChild.textContent = value ? ' Analyzing…' : ' Analyze code';
+  $('run-note').textContent = value ? 'Encoding Python and extracting AST features' : 'Source stays on this device';
+  renderPrediction();
+}
+
+async function connect() {
+  const response = await fetch('/api/status');
+  if (!response.ok) throw new Error('Could not connect to the local workbench.');
+  const status = await response.json();
+  state.key = status.key;
+  state.ready = status.ready;
+  const indicator = $('local-state');
+  indicator.classList.toggle('offline', !status.ready);
+  indicator.replaceChildren(el('i'), status.ready ? 'Local model ready' : 'Model setup needed');
+  return status;
+}
+
+async function analyze() {
+  if (state.busy) return;
+  const submitted = { code: source.value, name: state.name, sample: state.sample };
+  if (!submitted.code.trim()) {
+    showError('Add a Python snippet to analyze.');
+    source.focus();
+    return;
+  }
+  showError('');
+  state.report = null;
+  renderReport();
+  setBusy(true);
+  try {
+    if (!state.key) await connect();
+    const response = await fetch('/api/analyze', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Workbench-Key': state.key },
+      body: JSON.stringify({ source: submitted.code }) });
+    const result = await response.json();
+    const current = submitted.code === source.value && submitted.name === state.name;
+    if (!response.ok) {
+      if (current) {
+        showError(result.error || 'Analysis failed.', result.line, result.column);
+        if (result.tokens) $('analysis-error').append(button('Choose a function', openEditorOutline));
+      }
+      return;
+    }
+    const report = { ...submitted, result, date: new Date().toISOString() };
+    state.history = [report, ...state.history.filter(item => item.code !== report.code)].slice(0, 6);
+    if (current) state.report = report;
+    renderReport();
+  } catch (error) {
+    showError('The local app could not complete the request. Check that its launch window is running.');
+  } finally {
+    setBusy(false);
+    if (!state.report && source.value !== submitted.code && state.sample) analyze();
+  }
+}
+
+function scoreBar(label, value, highlighted = false, color = '') {
+  const row = el('div', 'prob-row' + (highlighted ? ' top' : ''));
+  const track = el('span', 'prob-track');
+  const fill = el('i');
+  fill.style.width = percent(value);
+  if (color) fill.style.background = color;
+  track.append(fill);
+  row.append(el('span', '', label), track, el('span', 'prob-value', percent(value)));
+  return row;
+}
+
+function renderPrediction() {
+  const target = $('prediction-body');
+  const report = state.report;
+  $('model-tag').textContent = (MODES[state.mode] || 'Auto').toUpperCase() + ' MODEL';
+  if (!report) {
+    const placeholder = el('div', 'result-placeholder');
+    placeholder.append(el('span', '', '◈'), el('b', '', state.busy ? 'Analyzing Python' : 'Ready to analyze'),
+      el('p', '', state.busy ? 'Running CodeBERT and the static analysis pipeline.' : 'The selected model will score all seven categories here.'));
+    target.replaceChildren(placeholder);
+    return;
+  }
+  const result = report.result;
+  const automatic = state.mode === 'auto';
+  const adapted = automatic && result.classroom;
+  const model = automatic ? autoEstimate(result) : result.models[state.mode];
+  if (automatic) $('model-tag').textContent = adapted ? 'CLASSROOM MODEL' : (model.route || 'Hybrid model').toUpperCase();
+  const lead = el('div', 'score-hero');
+  const title = el('div');
+  title.append(el('div', 'big-o', model.label), el('div', 'score-name', model.name));
+  const stat = el('div', 'score-stat', percent(model.score));
+  stat.append(el('small', '', adapted ? 'Neighbor vote share' : 'Top class score'));
+  lead.append(title, stat);
+  const controls = el('div', 'model-control');
+  const choices = el('div', 'segmented');
+  choices.setAttribute('aria-label', 'Prediction branch');
+  for (const [key, name] of Object.entries({auto:'Auto', ...MODES})) {
+    const choice = button(name, () => {
+      selectMode(key);
+      $('prediction-body').querySelector('[data-mode="' + key + '"]').focus();
+    }, '');
+    choice.dataset.mode = key;
+    choice.setAttribute('aria-pressed', String(state.mode === key));
+    choices.append(choice);
+  }
+  controls.append(el('span', '', 'Class scores'), choices);
+  const rows = el('div', 'probabilities');
+  (adapted ? model.labels : result.labels).forEach((label, index) => rows.append(scoreBar(label, model.probabilities[index], model.index === index)));
+  target.replaceChildren(lead, controls, rows);
+  if (automatic) target.append(el('p', 'score-reference', adapted
+    ? 'Closest training pattern · ' + model.family + '. Votes measure similarity among classroom examples.'
+    : 'Auto used the ' + (model.route || 'hybrid model').toLowerCase() + ' for this snippet.'));
+  if (result.ensemble) {
+    const e = result.ensemble;
+    const note = el('details', 'static-detail');
+    note.append(el('summary', '', 'Ensemble · ' + e.label + (e.review === undefined ? '' : e.review ? ' · Review suggested' : ' · Above review threshold')),
+      el('p', '', 'Average class score ' + percent(e.score) + '. ' + e.agreement + ' of 3 branches chose this class.' +
+        (e.threshold === undefined ? '' : ' Review threshold ' + percent(e.threshold, 2) + '.')),
+      link('Explore accuracy and coverage →', '#models'));
+    target.append(note);
+  }
+  if (result.symbolic) {
+    const staticReadout = el('div', 'static-readout');
+    const text = el('div');
+    text.append(el('span', '', 'Static upper bound'), el('small', '', 'Recognized patterns · see AST evidence'));
+    staticReadout.append(text, el('strong', '', result.symbolic.bound));
+    target.prepend(staticReadout);
+  }
+  target.prepend(explainEstimate(result.symbolic, model));
+  if (result.token_ast) target.append(el('p', 'score-reference', 'Token + AST model · ' + result.token_ast));
+  if (report.sample) {
+    const reference = el('p', 'score-reference');
+    reference.append(el('span', '', 'Worked example'), el('strong', '', report.sample.cost));
+    target.append(reference);
+  }
+  if (model.score < .55 || model.gap < .15) {
+    target.append(el('p', 'score-warning', 'Uncertain estimate. Review the AST evidence and competing classes.'));
+  }
+  if (model.label === 'NP-hard*') target.append(el('p', 'score-warning', 'NP-hard* names a benchmark category. It does not prove hardness.'));
+}
+
+function autoEstimate(result) {
+  return result.classroom || result.contest || result.models.hybrid;
+}
+
+function explainEstimate(estimate, model) {
+  const panel = el('section', 'estimate-explanation');
+  if (!estimate) {
+    panel.append(el('h4', '', 'Static derivation unavailable'),
+      el('p', '', 'The static analyzer could not derive a bound for this snippet. Inspect the observed patterns under AST evidence.'));
+    return panel;
+  }
+  const normalize = bound => bound.replace(/\s/g, '').replace(/n·logn/g, 'nlogn');
+  const same = normalize(estimate.bound) === normalize(model.label);
+  const dimensions = Object.entries(estimate.inputs);
+  panel.append(el('h4', '', same ? 'Both estimates show ' + model.label : 'Why the estimates differ'),
+    el('p', '', same ? 'The model class and the conditional static bound have the same form.'
+      : 'The model predicts ' + model.label + ' from patterns learned during training. The static analyzer derives ' +
+      estimate.bound + ' from the operations below. Model scores do not measure the strength of that derivation.'));
+  if (dimensions.length) panel.append(el('p', '', dimensions.map(([symbol, input]) => symbol + ' = ' + input).join(' · ')));
+  if (dimensions.length > 1) panel.append(el('p', '', 'This bound uses independent input sizes.'));
+  const evidence = el('ul', 'estimate-steps');
+  for (const step of estimate.steps) {
+    const row = el('li', 'static-step');
+    row.append(button('Line ' + step.line, () => jumpToLine(step.line), 'ghost line-link'), el('span', '', step.detail));
+    evidence.append(row);
+  }
+  if (estimate.steps.length) panel.append(evidence);
+  panel.append(el('small', '', estimate.conditions));
+  return panel;
+}
+
+function membershipCalculator() {
+  const panel = el('details', 'static-detail membership-calculator');
+  panel.append(el('summary', '', 'What if I build a set?'));
+  const inputs = el('div', 'calculator-inputs');
+  const fields = [['List entries', '1000'], ['Membership queries', '100']].map(([title, initial]) => {
+    const label = el('label', '', title);
+    const field = el('input');
+    Object.assign(field, {type: 'number', min: '0', max: '1000000', step: '1', value: initial});
+    label.append(field);
+    inputs.append(label);
+    return field;
+  });
+  const output = el('p');
+  output.setAttribute('aria-live', 'polite');
+  function update() {
+    if (fields.some(field => !field.value || !field.validity.valid)) {
+      output.textContent = 'Enter whole numbers from 0 to 1,000,000.';
+      return;
+    }
+    const [entries, queries] = fields.map(field => field.valueAsNumber);
+    output.textContent = 'List · up to ' + count(entries * queries) + ' element checks. ' +
+      'Set · ' + count(entries) + ' build inputs + ' + count(queries) + ' lookups, up to ' +
+      count(entries) + ' extra stored entries.';
+  }
+  fields.forEach(field => field.addEventListener('input', update));
+  update();
+  panel.append(inputs, output, el('small', '', 'The list estimate assumes every lookup scans the whole list. The set is built once for unchanged data and assumes hashable values, equivalent membership behavior, and average constant-time lookup. These counts describe different operations and do not predict elapsed time.'));
+  return panel;
+}
+
+function renderDetails() {
+  const panel = $('detail-panel');
+  for (const tab of $('detail-tabs').querySelectorAll('button')) {
+    const selected = tab.dataset.tab === state.tab;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  }
+  panel.setAttribute('aria-labelledby', 'tab-' + state.tab);
+  panel.replaceChildren();
+  if (!state.report) {
+    panel.append(el('p', 'muted', 'Run an analysis to inspect the result.'));
+    return;
+  }
+  const { result, sample } = state.report;
+  if (state.tab === 'evidence') {
+    if (sample) panel.append(el('p', 'example-note', 'Worked example · ' + sample.cost + '. ' + sample.note));
+    if (result.symbolic) {
+      const estimate = result.symbolic;
+      const mappings = Object.entries(estimate.inputs).map(([symbol, input]) => symbol + ' = ' + input);
+      const derivation = el('details', 'static-detail');
+      derivation.append(el('summary', '', 'Static bound ' + estimate.bound + (mappings.length ? ' · ' + mappings.join(', ') : '')),
+        el('p', '', estimate.conditions));
+      for (const step of estimate.steps) {
+        const row = el('div', 'static-step');
+        row.append(button('Line ' + step.line, () => jumpToLine(step.line), 'ghost line-link'), el('span', '', step.detail));
+        derivation.append(row);
+      }
+      panel.append(derivation);
+    }
+    if (!result.evidence.length) panel.append(el('p', 'muted', 'No loops, recursion or collection operations matched the evidence catalogue.'));
+    const list = el('div', 'evidence-list');
+    for (const item of result.evidence) {
+      const row = button('', () => jumpToLine(item.line), 'evidence-item');
+      row.dataset.line = item.line;
+      row.setAttribute('aria-pressed', String(item.line === state.line));
+      const summary = el('span');
+      summary.append(el('b', '', item.title), el('small', '', item.detail));
+      row.append(el('span', 'line-link', 'Line ' + item.line), summary, el('span', 'tag violet', item.kind));
+      list.append(row);
+    }
+    panel.append(list);
+  }
+  if (state.tab === 'findings') {
+    const grid = el('div', 'finding-grid');
+    if (!result.findings.length) panel.append(el('p', 'muted', 'No optimization rules matched this snippet.'));
+    for (const item of result.findings) {
+      const card = el('article', 'finding');
+      card.append(button('Line ' + item.line, () => jumpToLine(item.line), 'ghost line-link'), el('h4', '', item.title),
+        el('div', 'before-after', item.before + ' → ' + item.after), el('p', '', item.action));
+      for (const [label, text] of [['Conditions', item.condition], ['Trade-off', item.tradeoff]]) {
+        const detail = el('p');
+        detail.append(el('b', '', label + '. '), text);
+        card.append(detail);
+      }
+      if (item.title === 'Index repeated membership lookups') card.append(membershipCalculator());
+      grid.append(card);
+    }
+    panel.append(grid);
+  }
+  if (state.tab === 'models') {
+    const grid = el('div', 'branch-grid');
+    for (const [key, label] of Object.entries(MODES)) {
+      const model = result.models[key];
+      const card = el('article', 'branch');
+      card.append(el('h4', '', label), el('strong', '', model.label),
+        el('p', '', percent(model.score) + ' top class score · ' + percent(model.gap) + ' gap to runner-up'),
+        button('View scores', () => {
+          selectMode(key);
+          $('prediction-card').scrollIntoView({ block: 'nearest' });
+          $('prediction-body').querySelector('[data-mode="' + key + '"]').focus();
+        }));
+      grid.append(card);
+    }
+    panel.append(grid);
+  }
+  if (state.tab === 'features') {
+    panel.append(el('p', 'muted', result.schema + ' · Raw counts shown below. The classifier uses log(1 + count) and training-set standardization.'));
+    const vector = el('dl', 'features');
+    for (const [name, value] of Object.entries(result.features)) {
+      const row = el('div');
+      row.append(el('dt', '', name), el('dd', '', String(value)));
+      vector.append(row);
+    }
+    panel.append(vector);
+  }
+}
+
+function renderHistory() {
+  $('history-panel').hidden = !state.history.length;
+  const list = $('history-list');
+  list.replaceChildren();
+  for (const report of state.history) {
+    const row = el('div', 'history-row');
+    const detail = el('span');
+    detail.append(el('b', '', report.name), ' · ' + autoEstimate(report.result).label + ' · ' + report.result.tokens + ' tokens');
+    row.append(detail, button('Restore', () => replaceSource(report.code, report.name, report.sample, report)));
+    list.append(row);
+  }
+}
+
+function renderReport() {
+  const snapshot = state.report;
+  $('copy-report').disabled = !snapshot;
+  $('export-report').disabled = !snapshot;
+  $('details-summary').textContent = snapshot
+    ? snapshot.result.tokens + ' / 512 tokens · ' + snapshot.result.latency_ms + ' ms · Evidence ' + snapshot.result.evidence.length + ' · Rules ' + snapshot.result.findings.length
+    : 'Inspect evidence and compare the three model branches.';
+  renderPrediction();
+  renderDetails();
+  renderHistory();
+}
+
+function markdown(report) {
+  const { result } = report;
+  const lines = ['# ComplexityLens analysis', '', '- File: ' + report.name, '- Generated: ' + report.date,
+    '- CodeBERT tokens: ' + result.tokens + ' / ' + result.token_limit, '- Analysis time: ' + result.latency_ms + ' ms',
+    '', '## Branch predictions', '', '| Model | Top class | Score |', '| --- | --- | ---: |'];
+  for (const [mode, model] of Object.entries(result.models)) lines.push('| ' + MODES[mode] + ' | ' + model.label + ' | ' + percent(model.score) + ' |');
+  lines.push('', '## Class scores', '', '| Class | Hybrid | CodeBERT | AST only |', '| --- | ---: | ---: | ---: |');
+  result.labels.forEach((label, index) => lines.push('| ' + label + ' | ' + ['hybrid', 'codebert', 'ast'].map(mode => percent(result.models[mode].probabilities[index])).join(' | ') + ' |'));
+  if (report.sample) lines.push('', '## Worked example', '', report.sample.cost + '. ' + report.sample.note);
+  if (result.token_ast) lines.push('', 'Token + AST model estimate: ' + result.token_ast);
+  lines.push('', 'Automatic estimate: ' + autoEstimate(result).label + ' (' + (result.classroom ? 'classroom neighbor vote' : result.contest?.route || 'hybrid fallback') + ')');
+  if (result.ensemble) {
+    const e = result.ensemble;
+    lines.push('', '## Ensemble', '', e.label + ' · score ' + percent(e.score) + ' · agreement ' + e.agreement + '/3.');
+    if (e.threshold !== undefined) lines.push('Threshold ' + percent(e.threshold) + '. ' + (e.review ? 'Review suggested.' : 'Above review threshold.'));
+  }
+  if (result.symbolic) {
+    const estimate = result.symbolic;
+    lines.push('', '## Static upper bound', '', estimate.bound, '', estimate.conditions);
+    for (const [symbol, input] of Object.entries(estimate.inputs)) lines.push('- ' + symbol + ' = ' + input);
+    for (const step of estimate.steps) lines.push('- Line ' + step.line + '. ' + step.detail);
+  }
+  lines.push('', '## AST evidence', '');
+  for (const item of result.evidence) lines.push('- Line ' + item.line + ' — ' + item.title + '. ' + item.detail);
+  if (!result.evidence.length) lines.push('No patterns matched.');
+  lines.push('', '## Optimization opportunities', '');
+  for (const item of result.findings) lines.push('- Line ' + item.line + ' — **' + item.title + '** (' + item.before + ' → ' + item.after + '). ' +
+    item.action + ' Conditions: ' + item.condition + ' Trade-off: ' + item.tradeoff);
+  if (!result.findings.length) lines.push('No optimization rules matched.');
+  lines.push('', '## AST features', '', '| Feature | Count |', '| --- | ---: |');
+  Object.entries(result.features).forEach(([name, value]) => lines.push('| ' + name + ' | ' + value + ' |'));
+  lines.push('', '## Interpretation', '', ...result.warnings.map(message => '- ' + message), '');
+  return lines.join('\n');
+}
+
+let toastTimer;
+function toast(message) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2700);
+}
+
+function download(name, value, mime) {
+  const url = URL.createObjectURL(new Blob([value], { type: mime }));
+  const anchor = link('', url);
+  anchor.download = name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function renderExamples() {
+  const filters = $('example-filters');
+  filters.replaceChildren();
+  for (const label of ['All examples', 'Control flow', 'Collections', 'Recursion']) {
+    const filter = button(label, () => {
+      state.filter = label;
+      renderExamples();
+      $('example-filters').querySelector('[aria-pressed="true"]').focus();
+    }, 'button');
+    filter.setAttribute('aria-pressed', String(state.filter === label));
+    filters.append(filter);
+  }
+  const grid = $('example-grid');
+  grid.replaceChildren();
+  for (const sample of EXAMPLES.filter(item => state.filter === 'All examples' || item.group === state.filter)) {
+    const card = el('article', 'card example-card');
+    const heading = el('div', 'example-top');
+    heading.append(el('span', '', sample.group), el('span', 'tag violet', sample.cost));
+    card.append(heading, el('h3', '', sample.name), el('p', '', sample.note),
+      el('code', 'example-code', sample.code.split('\n')[0]), link('Open in analyzer →', '#example-' + sample.id, 'button button-small'));
+    grid.append(card);
+  }
+}
+
+function canvasContext(canvas) {
+  const { width, height } = canvas.getBoundingClientRect();
+  if (width <= 0 || height <= 0) return null;
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ratio, ratio);
+  return { ctx, width, height };
+}
+
+function drawHero() {
+  const layout = canvasContext($('hero-art'));
+  if (!layout) return;
+  const { ctx, width, height } = layout;
+  const fade = ctx.createLinearGradient(0, 0, width, 0);
+  fade.addColorStop(0, '#c4aaff00');
+  fade.addColorStop(.28, '#c4aaff18');
+  fade.addColorStop(1, '#c4aaff55');
+  ctx.strokeStyle = fade;
+  for (let x = 12; x < width; x += 29) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+  }
+  for (let y = 19; y < height; y += 29) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+  }
+  const trace = (power, amplitude, base, opacity, weight) => {
+    const slope = ctx.createLinearGradient(width * .04, 0, width * .93, 0);
+    slope.addColorStop(0, '#8c63e700');
+    slope.addColorStop(.4, 'rgba(158,113,247,' + opacity * .55 + ')');
+    slope.addColorStop(1, 'rgba(226,199,255,' + opacity + ')');
+    ctx.strokeStyle = slope;
+    ctx.lineWidth = weight;
+    ctx.beginPath();
+    for (let i = 0; i <= 100; i++) {
+      const t = i / 100;
+      const x = width * (.05 + .90 * t);
+      const y = height * (base - amplitude * Math.pow(t, power));
+      if (!i) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  };
+  trace(2.9, .70, .90, 1, 2.35);
+  trace(2.15, .50, .92, .66, 1.4);
+  trace(1.1, .28, .93, .46, 1.2);
+  trace(.62, .155, .95, .30, 1);
+  for (const t of [.48, .66, .82, .95]) {
+    const x = width * (.05 + .90 * t);
+    const y = height * (.90 - .70 * Math.pow(t, 2.9));
+    ctx.fillStyle = '#dfc1ff29'; ctx.beginPath(); ctx.arc(x, y, 7, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = '#f0ddff'; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 2 * Math.PI); ctx.fill();
+  }
+}
+
+const CURVES = [
+  { label: 'O(1)', color: '#756491', f: () => 1 },
+  { label: 'O(log n)', color: '#1d907d', f: n => Math.log2(n) },
+  { label: 'O(n)', color: '#2385be', f: n => n },
+  { label: 'O(n log n)', color: '#7951cc', f: n => n * Math.log2(n) },
+  { label: 'O(n²)', color: '#b53b83', f: n => n ** 2 },
+  { label: 'O(n³)', color: '#c16b30', f: n => n ** 3 },
+  { label: 'O(2ⁿ)', color: '#b53b4d', f: n => 2 ** n },
+];
+const selectedCurves = new Set([1, 2, 3, 4]);
+
+function table(headers, rows, className = '') {
+  const wrap = el('div', 'table-wrap ' + className);
+  const tbl = el('table');
+  const head = el('thead');
+  const heading = el('tr');
+  headers.forEach(label => {
+    const cell = el('th', '', label);
+    cell.scope = 'col';
+    heading.append(cell);
+  });
+  head.append(heading);
+  const body = el('tbody');
+  rows.forEach(values => {
+    const row = el('tr');
+    values.forEach((value, index) => {
+      const cell = el(index === 0 ? 'th' : 'td', '', value);
+      if (index === 0) cell.scope = 'row';
+      row.append(cell);
+    });
+    body.append(row);
+  });
+  tbl.append(head, body);
+  wrap.append(tbl);
+  return wrap;
+}
+
+function renderGrowth() {
+  const n = Number($('growth-size').value);
+  const curves = CURVES.filter((_, index) => selectedCurves.has(index));
+  $('growth-value').textContent = String(n);
+  $('growth-legend').replaceChildren(...curves.map(curve => {
+    const label = el('span');
+    const dot = el('i');
+    dot.style.background = curve.color;
+    label.append(dot, curve.label);
+    return label;
+  }));
+  $('growth-table').replaceChildren(curves.length ? table(['Function', 'Operation count at n = ' + n], curves.map(curve => {
+    const value = curve.f(n);
+    return [curve.label, value >= 1e9 ? value.toExponential(3) : value.toLocaleString('en', { maximumFractionDigits: 2 })];
+  })) : el('p', 'loading-note', 'Select a growth function to display operation counts.'));
+  const layout = canvasContext($('growth-canvas'));
+  if (!layout) return;
+  const { ctx, width, height } = layout;
+  const left = 48, right = width - 16, top = 10, bottom = height - 29;
+  const power = Math.max(1, ...curves.map(curve => Math.ceil(Math.log10(curve.f(n)))));
+  const x = value => left + (right - left) * (value - 1) / (n - 1);
+  const y = value => bottom - (bottom - top) * Math.log10(value) / power;
+  ctx.font = '10px Segoe UI, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+  const step = Math.max(1, Math.ceil(power / 6));
+  for (let p = 0; p <= power; p += step) {
+    const heightAt = y(10 ** p);
+    ctx.strokeStyle = '#ebe6f2'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(left, heightAt); ctx.lineTo(right, heightAt); ctx.stroke();
+    ctx.fillStyle = '#6e637d'; ctx.fillText(p <= 3 ? count(10 ** p) : '10^' + p, left - 7, heightAt);
+  }
+  ctx.textAlign = 'center';
+  for (const tick of [...new Set([1, Math.round(n / 4), Math.round(n / 2), Math.round(n * .75), n])]) {
+    ctx.strokeStyle = '#f0ecf6'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x(tick), top); ctx.lineTo(x(tick), bottom); ctx.stroke();
+    ctx.fillStyle = '#6e637d'; ctx.fillText(String(tick), x(tick), bottom + 13);
+  }
+  for (const curve of curves) {
+    ctx.strokeStyle = curve.color;
+    ctx.lineWidth = 2.35;
+    ctx.beginPath();
+    for (let i = 1; i <= n; i++) {
+      const value = Math.max(1, curve.f(i));
+      if (i === 1) ctx.moveTo(x(i), y(value)); else ctx.lineTo(x(i), y(value));
+    }
+    ctx.stroke();
+    ctx.fillStyle = curve.color; ctx.beginPath(); ctx.arc(x(n), y(curve.f(n)), 3.6, 0, 2 * Math.PI); ctx.fill();
+  }
+}
+
+function setupGrowth() {
+  CURVES.forEach((curve, index) => {
+    const checkbox = el('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = selectedCurves.has(index);
+    const dot = el('i');
+    dot.style.background = curve.color;
+    const label = el('label', 'curve-check');
+    label.append(checkbox, dot, curve.label);
+    $('growth-checks').append(label);
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) selectedCurves.add(index); else selectedCurves.delete(index);
+      renderGrowth();
+    });
+  });
+  $('growth-size').addEventListener('input', renderGrowth);
+}
+
+function heading(title, subtitle, end) {
+  const wrap = el('div', 'card-heading');
+  const copy = el('div');
+  copy.append(el('h3', '', title), el('p', '', subtitle));
+  wrap.append(copy);
+  if (end) wrap.append(end);
+  return wrap;
+}
+
+function renderEvaluation() {
+  const card = state.evaluation;
+  if (!card) return;
+  const target = $('evaluation');
+  target.className = 'eval-grid';
+  const stats = el('div', 'stat-grid');
+  for (const [name, value] of [['Published Python rows', card.raw_rows], ['Usable rows', card.usable_rows], ['Held-out rows', card.splits.test.rows], ['Held-out problem groups', card.splits.test.groups]]) {
+    const box = el('article', 'card stat');
+    box.append(el('small', '', name), el('b', '', count(value)));
+    stats.append(box);
+  }
+  const comparison = el('section', 'card');
+  comparison.append(heading('Ablation results', 'Macro-F1 · same held-out test split for every branch'));
+  const bars = el('div', 'model-bars');
+  for (const key of ['ast', 'codebert', 'hybrid']) {
+    const bar = scoreBar(MODES[key], card.models[key].macro_f1, key === 'hybrid', COLORS[key]);
+    bar.classList.add('model-bar');
+    bars.append(bar);
+  }
+  const strongest = Math.max(card.models.ast.macro_f1, card.models.codebert.macro_f1);
+  const difference = (card.models.hybrid.macro_f1 - strongest) * 100;
+  const comparisonNote = difference === 0 ? 'Hybrid matched the best single branch at the reported precision.' :
+    'Hybrid scored ' + Math.abs(difference).toFixed(2) + ' percentage points ' + (difference > 0 ? 'above' : 'below') + ' the best single branch.';
+  comparison.append(bars, el('p', 'model-takeaway', comparisonNote));
+  const overall = el('section', 'card metric-table');
+  overall.append(heading('Test metrics', 'Balanced accuracy averages recall across all classes. ECE uses ten equal-width score bins.'),
+    table(['Model', 'Accuracy', 'Macro-F1', 'Weighted F1', 'Balanced acc.', 'ECE'], ['ast', 'codebert', 'hybrid'].map(key => {
+      const m = card.models[key];
+      return [MODES[key], percent(m.accuracy), percent(m.macro_f1), percent(m.weighted_f1), percent(m.balanced_accuracy), percent(m.ece)];
+    })));
+  const selected = card.models[state.evalMode];
+  const matrix = el('section', 'card');
+  const picker = el('select');
+  picker.setAttribute('aria-label', 'Evaluation model');
+  for (const [key, name] of Object.entries(MODES)) {
+    const option = el('option', '', name);
+    option.value = key;
+    picker.append(option);
+  }
+  picker.value = state.evalMode;
+  picker.addEventListener('change', () => {
+    state.evalMode = picker.value;
+    renderEvaluation();
+    $('evaluation').querySelector('select').focus();
+  });
+  const pickerLabel = el('label', 'select-wrap');
+  pickerLabel.append(picker);
+  matrix.append(heading('Confusion matrix', 'Rows show the true class. Columns show the predicted class.', pickerLabel));
+  const matrixWrap = table(['Actual ↓ / Predicted →', ...card.labels], selected.confusion.map((row, i) => [card.labels[i], ...row.map(String)]), 'confusion-wrap');
+  matrixWrap.querySelector('table').classList.add('confusion-table');
+  selected.confusion.forEach((row, i) => {
+    const cells = matrixWrap.querySelector('tbody').rows[i].querySelectorAll('td');
+    row.forEach((value, j) => {
+      cells[j].style.background = 'rgba(134, 96, 231, ' + (.035 + .55 * value / Math.max(1, ...row)) + ')';
+      cells[j].classList.toggle('diag', i === j);
+    });
+  });
+  matrix.append(matrixWrap);
+  const errors = el('div', 'eval-errors');
+  for (const error of selected.common_errors.slice(0, 3)) errors.append(el('p', '', error.actual + ' → ' + error.predicted + ' · ' + error.count + ' examples'));
+  errors.append(el('p', '', 'Mean class distance among ordered-class predictions and targets: ' +
+    (selected.mean_rank_error === null ? 'Unavailable' : selected.mean_rank_error.toFixed(2) + ' ranks across ' + selected.rank_error_support + ' rows.')));
+  matrix.append(errors);
+  const classes = el('section', 'card metric-table');
+  classes.append(heading('Per-class performance', MODES[state.evalMode] + ' · selected with validation macro-F1'),
+    table(['Class', 'Precision', 'Recall', 'F1', 'Support'], selected.class_metrics.map(item =>
+      [item.class, percent(item.precision), percent(item.recall), percent(item.f1), count(item.support)])));
+  const data = el('section', 'card metric-table');
+  data.append(heading('Dataset split', 'Grouped by contest problem and exact AST duplicates · seed ' + card.seed),
+    table(['Split', 'Rows', 'Groups', ...card.labels], Object.entries(card.splits).map(([key, value]) =>
+      [key, count(value.rows), count(value.groups), ...value.class_counts.map(count)])));
+  const exportButton = button('Download evaluation JSON', () => download('complexitylens-evaluation.json', JSON.stringify(card, null, 2), 'application/json'));
+  const provenance = el('div', 'eval-errors');
+  const names = { over_512_tokens: 'over 512 tokens', parse_failure: 'parse failures', duplicate: 'duplicate ASTs',
+    conflicting_duplicate: 'conflicting duplicate labels', unknown_label: 'unknown labels' };
+  const exclusions = Object.entries(card.exclusions).filter(([, number]) => number).map(([key, number]) => count(number) + ' ' + names[key]);
+  provenance.append(el('p', '', 'Exclusions: ' + exclusions.join(' · ')), exportButton);
+  data.append(provenance);
+  target.replaceChildren(stats, comparison, overall, matrix, classes, data);
+  if (card.linearithmic) {
+    const study = card.linearithmic;
+    const section = el('section', 'card guide-copy');
+    section.append(el('h3', '', 'Linear versus linearithmic'),
+      table(['Codeforces test metric', 'Previous contest model', 'Adjusted contest model'], [
+        ['O(n log n) classified as O(n)', study.test_before.confusion[3][2], study.test_after.confusion[3][2]],
+        ['O(n) classified as O(n log n)', study.test_before.confusion[2][3], study.test_after.confusion[2][3]],
+        ['Accuracy', percent(study.test_before.accuracy, 2), percent(study.test_after.accuracy, 2)]
+      ]));
+    if (card.unseen_contests) {
+      section.append(el('h4', '', 'External AtCoder problems'),
+        el('p', '', 'Original solution snippets for six problem IDs outside the Codeforces dataset. Labels use the documented input assumptions.'),
+        table(['Problem','Expected','Previous Auto','Adjusted Auto'], card.unseen_contests.map(row =>
+          [row.problem, row.expected, row.before, row.after])));
+    }
+    target.prepend(section);
+  }
+  if (card.classroom_audit) {
+    const audit = card.classroom_audit;
+    const section = el('section', 'card guide-copy');
+    section.append(el('h3', '', 'Classroom error audit'), el('p', '', 'Auto uses a classroom classifier for familiar single functions and a contest model elsewhere. Compare the original prediction, the routed prediction, and the expected growth.'));
+    for (const [key, title] of [['demos', 'Example library'], ['probes', 'Development cases'], ['final_checks', 'Earlier check set'], ['followup', 'Fresh comprehension and loop cases']]) {
+      const rows = audit[key];
+      if (!rows) continue;
+      const correct = field => rows.filter(row => row[field] === row.expected).length;
+      const details = el('details', 'static-detail');
+      details.append(el('summary', '', title + ' · hybrid ' + correct('before') + '/' + rows.length + ' → Auto ' + correct('after') + '/' + rows.length),
+        table(['Snippet', 'Expected', 'Hybrid', 'Auto', 'Route'], rows.map(row => [row.name, row.expected, row.before, row.after, row.routed ? 'Classroom' : audit.contest.route || 'Hybrid'])));
+      section.append(details);
+    }
+    section.append(el('p', '', 'On the contest test split, Auto used the classroom model on ' + audit.contest.routed + ' of ' + audit.contest.total + ' rows. Overall Auto accuracy was ' + percent(audit.contest.after.accuracy, 2) + '.'));
+    target.prepend(section);
+    if (audit.contest.common_errors) {
+      const contest = audit.contest;
+      const errors = el('section', 'card guide-copy');
+      errors.append(el('h3', '', 'Most frequent contest errors'),
+        el('p', '', 'Accuracy on ' + contest.total + ' reused test submissions · ' + percent(contest.before.accuracy, 2) + ' hybrid → ' + percent(contest.after.accuracy, 2) + ' Auto.'),
+        table(['Actual class','Predicted class','Hybrid errors','Auto errors'], contest.common_errors.map(e =>
+          [e.actual,e.predicted,e.before,e.after])));
+      section.before(errors);
+    }
+  }
+  if (card.token_ast) {
+    const t = card.token_ast;
+    const section = el('section', 'card guide-copy');
+    section.append(el('h3', '', 'Token + AST experiment'), el('p', '', 'A ridge classifier combines ' + count(t.vocabulary) +
+      ' token sequences with 45 structural features. Validation selected regularization ' + t.penalty + '.'),
+      table(['Split', 'Macro-F1'], [['Validation', percent(t.validation_f1, 2)], ['Test', percent(t.test.macro_f1, 2)]]),
+      el('p', '', 'Test accuracy ' + percent(t.test.accuracy, 2) + '. The split has been used in earlier experiments.'));
+    stats.after(section);
+  }
+  if (card.ensemble) {
+    const ensemble = card.ensemble;
+    const block = el('section', 'card guide-copy');
+    block.append(el('h3', '', 'Accuracy and review workload'),
+      el('p', '', 'Equal-weight ensemble · validation macro-F1 ' + percent(ensemble.validation.macro_f1, 2) +
+        ' · test macro-F1 ' + percent(ensemble.test.macro_f1, 2) + '. Choose how many validation cases to accept, then inspect the observed test workload.'));
+    const select = el('select', 'button');
+    select.setAttribute('aria-label', 'Validation acceptance target');
+    for (const point of ensemble.operating_points) {
+      const option = el('option', '', percent(point.target, 0) + ' validation acceptance');
+      option.value = point.target;
+      select.append(option);
+    }
+    select.value = ensemble.default_target;
+    const outcome = el('div');
+    const draw = () => {
+      const point = ensemble.operating_points.find(p => p.target === Number(select.value));
+      const summary = el('p', '', 'Minimum ensemble score ' + percent(point.threshold, 2) + '. The analyzer uses the 50% validation setting.');
+      outcome.replaceChildren(summary, table(['Split', 'Accepted', 'Review', 'Coverage', 'Accuracy on accepted'], ['validation','test'].map(key => {
+        const s = point[key];
+        return [key, count(s.accepted), count(s.total-s.accepted), percent(s.accepted/s.total), s.accepted ? percent(s.correct/s.accepted) : '—'];
+      })),table(['True class','Test cases accepted','Test cases available'],card.labels.map((label,i) =>
+        [label, count(point.test.accepted_by_class[i]), count(card.splits.test.class_counts[i])])));
+    };
+    select.addEventListener('change', draw);
+    draw();
+    block.append(select, outcome);
+    stats.after(block);
+  }
+}
+
+async function loadEvaluation() {
+  try {
+    const response = await fetch('/api/evaluation');
+    if (!response.ok) throw new Error('Evaluation unavailable');
+    state.evaluation = await response.json();
+    renderEvaluation();
+  } catch (error) {
+    $('evaluation').replaceChildren(el('div', 'card loading-note', 'The saved evaluation is unavailable. Check the local model folder and setup guide.'));
+  }
+}
+
+function route() {
+  const hash = location.hash.slice(1);
+  const sample = hash.startsWith('example-') ? EXAMPLES.find(item => item.id === hash.slice(8)) : null;
+  state.page = Object.hasOwn(ROUTES, hash) ? hash : 'analyzer';
+  for (const page of Object.keys(ROUTES)) $('page-' + page).hidden = page !== state.page;
+  for (const item of document.querySelectorAll('[data-route]')) {
+    if (item.dataset.route === state.page) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
+  }
+  $('crumb').textContent = ROUTES[state.page];
+  if (sample) {
+    history.replaceState(null, '', '#analyzer');
+    loadExample(sample);
+  }
+  if (state.page === 'analyzer') requestAnimationFrame(drawHero);
+  if (state.page === 'examples') renderExamples();
+  if (state.page === 'growth') requestAnimationFrame(renderGrowth);
+  if (state.page === 'models') {
+    if (state.evaluation) renderEvaluation(); else loadEvaluation();
+  }
+  window.scrollTo(0, 0);
+}
+
+for (const example of EXAMPLES) {
+  const option = el('option', '', example.name);
+  option.value = example.id;
+  $('sample-select').append(option);
+}
+$('sample-select').addEventListener('change', event => {
+  const example = EXAMPLES.find(item => item.id === event.target.value);
+  if (example) loadExample(example);
+});
+$('upload').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.py')) { showError('Choose a .py file.'); return; }
+  if (file.size > 32768) { showError('This file exceeds the 32 KiB source limit.'); return; }
+  try {
+    const code = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()).replace(/\r\n?/g, '\n');
+    replaceSource(code, file.name);
+    source.focus();
+  } catch (error) { showError('The file could not be read as UTF-8 Python source.'); }
+});
+$('clear-source').addEventListener('click', () => { replaceSource('', 'scratch.py'); source.focus(); });
+source.addEventListener('scroll', syncScroll);
+source.addEventListener('input', () => {
+  state.line = 0;
+  if (state.sample && source.value !== state.sample.code) {
+    state.sample = null;
+    $('sample-select').value = '';
+  }
+  if (state.report && state.report.code !== source.value) {
+    state.report = null;
+    renderReport();
+  }
+  showError('');
+  renderEditor();
+});
+source.addEventListener('keydown', event => {
+  if (event.key === 'Tab' && !event.shiftKey) {
+    event.preventDefault();
+    source.setRangeText('    ', source.selectionStart, source.selectionEnd, 'end');
+    source.dispatchEvent(new Event('input'));
+  }
+});
+document.addEventListener('keydown', event => {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && state.page === 'analyzer') {
+    event.preventDefault();
+    analyze();
+  }
+});
+$('analyze').addEventListener('click', analyze);
+$('detail-tabs').addEventListener('click', event => {
+  if (!event.target.dataset.tab) return;
+  state.tab = event.target.dataset.tab;
+  renderDetails();
+});
+$('detail-tabs').addEventListener('keydown', event => {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const tabs = [...$('detail-tabs').querySelectorAll('button')];
+  if (!tabs.includes(event.target)) return;
+  const current = tabs.indexOf(event.target);
+  const next = { ArrowLeft: (current + tabs.length - 1) % tabs.length, ArrowRight: (current + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+  event.preventDefault();
+  tabs[next].click();
+  tabs[next].focus();
+});
+$('clear-history').addEventListener('click', () => { state.history = []; renderHistory(); });
+$('copy-report').addEventListener('click', async () => {
+  if (!state.report) return;
+  try {
+    await navigator.clipboard.writeText(markdown(state.report));
+    toast('Markdown report copied');
+  } catch (error) { toast('Clipboard unavailable. Use Download report.'); }
+});
+$('export-report').addEventListener('change', event => {
+  const kind = event.target.value;
+  event.target.value = '';
+  if (!state.report || !kind) return;
+  if (kind === 'md') download('complexitylens-report.md', markdown(state.report), 'text/markdown;charset=utf-8');
+  else {
+    const { name, result, date, sample } = state.report;
+    const workedExample = sample ? { cost: sample.cost, explanation: sample.note } : null;
+    download('complexitylens-report.json', JSON.stringify({ name, date, workedExample, ...result }, null, 2), 'application/json');
+  }
+  toast('Report downloaded');
+});
+window.addEventListener('hashchange', route);
+window.addEventListener('resize', () => {
+  if (state.page === 'analyzer') drawHero();
+  if (state.page === 'growth') renderGrowth();
+});
+const nestedLoop = 'def checksum(values: list):\n    total = 0\n    for x in values:\n        for j in range(8):\n            total += x + j\n    return total';
+const scanLoop = 'def squares(values: list):\n    total = 0\n    for x in values:\n        total += x * x\n    return total';
+const pairs = [
+  { name: 'Change one loop bound', a: nestedLoop, b: nestedLoop.replace('range(8)', 'range(len(values))'),
+    question: 'Both versions contain two nested loops. What happens when the inner bound depends on the input length?',
+    answer: 'Faster growth', reason: 'For n elements the inner statement runs 8n times in the original and n² times in the variant.' },
+  { name: 'Rename a variable', a: scanLoop, b: scanLoop.replaceAll('total', 'accumulator'),
+    question: 'Can a local variable name influence a model score even when the algorithm is identical?',
+    answer: 'Same growth', reason: 'Both functions visit each element once. Consistently renaming the accumulator preserves the work.' },
+  { name: 'Remove redundant passes', a: 'def repeat_sum(values: list):\n    total = 0\n    for x in values:\n        for y in values:\n            total += y\n    return total',
+    b: 'def repeat_sum(values: list):\n    return len(values) * sum(values)',
+    question: 'For a list of integers, can the same total be computed with fewer passes?',
+    answer: 'Slower growth', reason: 'The original adds every element n times. The variant sums the list once and multiplies by n, reducing quadratic work to linear work under unit-cost arithmetic.' }
+];
+let pairRevision = 0;
+let editorBaseline = null;
+
+function codeDiff(original, variant) {
+  const a = original.split('\n'), b = variant.split('\n');
+  if (a.length * b.length > 250000) return el('p', '', 'Line highlighting is available for smaller pairs. Both full versions appear in the editors above.');
+  const matches = Array.from({length: a.length + 1}, () => new Uint32Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      matches[i][j] = a[i] === b[j] ? 1 + matches[i + 1][j + 1] : Math.max(matches[i + 1][j], matches[i][j + 1]);
+    }
+  }
+  const diff = el('pre', 'code-diff');
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      diff.append(el('span', '', '  ' + a[i] + '\n'));
+      i++;
+      j++;
+    } else if (i < a.length && (j === b.length || matches[i + 1][j] >= matches[i][j + 1])) {
+      diff.append(el('span', 'diff-removed', '− ' + a[i++] + '\n'));
+    } else {
+      diff.append(el('span', 'diff-added', '+ ' + b[j++] + '\n'));
+    }
+  }
+  return diff;
+}
+function resetPairResult() {
+  pairRevision++;
+  $('pair-results').hidden = true;
+  $('pair-run').disabled = false;
+}
+function loadPair() {
+  const pair = pairs[Number($('pair-select').value)];
+  if (!pair) {
+    $('pair-question').textContent = 'Compare your original and revised code. Both versions are editable.';
+    resetPairResult();
+    return;
+  }
+  $('pair-a').value = pair.a;
+  $('pair-b').value = pair.b;
+  $('pair-question').textContent = pair.question;
+  $('pair-guess').value = 'Same growth';
+  resetPairResult();
+}
+async function analyzeVersion(code, label) {
+  const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Workbench-Key': state.key }, body: JSON.stringify({source: code}) });
+  const result = await response.json();
+  if (!response.ok) throw new Error(label + (result.line ? ', line ' + result.line : '') + ' — ' + result.error);
+  return result;
+}
+async function comparePair() {
+  const revision = ++pairRevision;
+  const pair = pairs[Number($('pair-select').value)];
+  const codes = [$('pair-a').value, $('pair-b').value];
+  const guess = $('pair-guess').value;
+  const panel = $('pair-results');
+  panel.hidden = false;
+  panel.replaceChildren(el('p', '', 'Analyzing both versions locally…'));
+  $('pair-run').disabled = true;
+  try {
+    if (!state.key) await connect();
+    const [a, b] = await Promise.all(codes.map((code, index) => analyzeVersion(code, index ? 'Variant' : 'Original')));
+    if (revision !== pairRevision) return;
+    const guided = pair && codes[0] === pair.a && codes[1] === pair.b;
+    panel.replaceChildren(el('h3', '', guided ? (guess === pair.answer ? 'Prediction matched' : 'Prediction differed') : 'Custom comparison'),
+      el('p', '', guided ? pair.answer + '. ' + pair.reason : 'Your prediction was “' + guess + '”. Review the two bounds with their input definitions and assumptions.'));
+    panel.append(el('h3', '', 'Code changes'), codeDiff(...codes));
+    const describe = result => result.symbolic ? result.symbolic.bound + ' ' + Object.entries(result.symbolic.inputs).map(([key, value]) => key + ' = ' + value).join(', ') : 'Outside supported patterns';
+    panel.append(table(['Static analysis', 'Original', 'Variant'], [['Upper bound', describe(a), describe(b)]]));
+    if (a.symbolic || b.symbolic) panel.append(el('p', '', (a.symbolic || b.symbolic).conditions));
+    const rows = Object.entries(MODES).map(([key, name]) => {
+      const left = a.models[key], right = b.models[key];
+      const shift = left.probabilities.reduce((sum, p, i) => sum + Math.abs(p - right.probabilities[i]), 0) / 2;
+      return [name, left.label, right.label, percent(shift, 2)];
+    });
+    panel.append(el('h3', '', 'Model sensitivity'), table(['Branch', 'Original class', 'Variant class', 'Score shift'], rows),
+      el('p', '', 'Score shift is total variation distance across the seven class scores. Zero means identical distributions. A branch can change its scores while keeping the same top class.'));
+    if (a.token_ast && b.token_ast) panel.append(el('p', '', 'Token + AST classification · ' + a.token_ast + ' → ' + b.token_ast));
+    panel.append(el('p', '', 'Auto classification · ' + autoEstimate(a).label + ' → ' + autoEstimate(b).label));
+    const changes = Object.keys(a.features).filter(key => a.features[key] !== b.features[key]);
+    panel.append(el('h3', '', 'Structural changes'));
+    panel.append(changes.length ? table(['AST feature', 'Original', 'Variant'], changes.map(key => [key, a.features[key], b.features[key]])) : el('p', '', 'All 45 AST features matched.'));
+    panel.append(button('Download experiment', () => download('complexitylens-experiment.json', JSON.stringify({ original: {source: codes[0], analysis: a}, variant: {source: codes[1], analysis: b}, prediction: guess, reference: guided ? pair.reason : null }, null, 2), 'application/json')));
+  } catch (error) {
+    if (revision === pairRevision) panel.replaceChildren(el('p', '', error.message));
+  } finally {
+    if (revision === pairRevision) $('pair-run').disabled = false;
+  }
+}
+pairs.forEach((pair, index) => {
+  const option = el('option', '', pair.name);
+  option.value = index;
+  $('pair-select').append(option);
+});
+const customPair = el('option', '', 'Custom code');
+customPair.value = 'custom';
+$('pair-select').append(customPair);
+$('save-baseline').addEventListener('click', () => {
+  if (!source.value.trim()) {
+    $('baseline-status').textContent = 'Enter code before saving a baseline.';
+    return;
+  }
+  editorBaseline = source.value;
+  $('compare-baseline').disabled = false;
+  $('baseline-status').textContent = 'Baseline saved for this session. Edit the code to create a variant.';
+});
+$('compare-baseline').addEventListener('click', () => {
+  $('pair-select').value = 'custom';
+  $('pair-a').value = editorBaseline;
+  $('pair-b').value = source.value;
+  $('pair-guess').value = 'Same growth';
+  loadPair();
+  location.hash = 'experiments';
+});
+$('pair-select').addEventListener('change', loadPair);
+for (const id of ['pair-a', 'pair-b', 'pair-guess']) $(id).addEventListener('input', resetPairResult);
+$('pair-run').addEventListener('click', comparePair);
+let outlineVersion = 0;
+let outlineSelection = null;
+let outlineName = 'pasted.py';
+function invalidateOutline() {
+  outlineVersion++;
+  outlineSelection = null;
+  $('outline-preview').hidden = true;
+  $('outline-list').replaceChildren();
+  $('outline-filter-label').hidden = true;
+  $('outline-filter').value = '';
+  $('outline-message').textContent = '';
+}
+async function readOutline(line) {
+  const version = ++outlineVersion;
+  $('outline-preview').hidden = true;
+  outlineSelection = null;
+  if (line === undefined) {
+    $('outline-list').replaceChildren();
+    $('outline-filter').value = '';
+    $('outline-filter-label').hidden = true;
+  }
+  $('outline-message').textContent = 'Reading Python syntax…';
+  const code = $('outline-source').value;
+  try {
+    if (!state.key) await connect();
+    const response = await fetch('/api/outline', {method:'POST', headers:{'Content-Type':'application/json','X-Workbench-Key':state.key},
+      body: JSON.stringify({source:code, line})});
+    const data = await response.json();
+    if (version !== outlineVersion) return;
+    if (!response.ok) throw new Error((data.line ? 'Line ' + data.line + ' · ' : '') + data.error);
+    if (line === undefined) {
+      $('outline-message').textContent = data.functions.length ? 'Choose a function or method.' : 'No function definitions found.';
+      $('outline-filter-label').hidden = data.functions.length < 2;
+      for (const entry of data.functions) $('outline-list').append(button(entry.name + ' · L' + entry.definition, () => readOutline(entry.definition)));
+    } else {
+      outlineSelection = data;
+      $('outline-message').textContent = '';
+      $('outline-preview').hidden = false;
+      $('outline-title').textContent = data.name;
+      $('outline-location').textContent = outlineName + ' · original lines ' + data.start + '–' + data.end +
+        (data.reformatted ? ' · reformatted from the syntax tree' : '') + '. Analysis uses this function in isolation.';
+      $('outline-code').textContent = data.source;
+    }
+  } catch (error) {
+    if (version === outlineVersion) $('outline-message').textContent = error.message;
+  }
+}
+function openEditorOutline() {
+  invalidateOutline();
+  outlineName = state.name;
+  $('outline-name').textContent = outlineName;
+  $('outline-source').value = source.value;
+  location.hash = 'functions';
+  readOutline();
+}
+$('outline-editor').addEventListener('click', openEditorOutline);
+$('outline-source').addEventListener('input', invalidateOutline);
+$('outline-filter').addEventListener('input', event => {
+  const query = event.target.value.trim().toLowerCase();
+  const buttons = Array.from($('outline-list').children);
+  buttons.forEach(item => { item.hidden = !item.textContent.toLowerCase().includes(query); });
+  $('outline-message').textContent = buttons.some(item => !item.hidden) ? 'Choose a function or method.' : 'No function names match.';
+});
+$('outline-run').addEventListener('click', () => readOutline());
+$('outline-upload').addEventListener('click', () => $('outline-file').click());
+$('outline-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  invalidateOutline();
+  const version = outlineVersion;
+  try {
+    if (!file.name.toLowerCase().endsWith('.py') || file.size > 32768) throw new Error('Choose a UTF-8 .py file up to 32 KiB.');
+    const text = new TextDecoder('utf-8', {fatal:true}).decode(await file.arrayBuffer());
+    if (version !== outlineVersion) return;
+    outlineName = file.name;
+    $('outline-name').textContent = outlineName;
+    $('outline-source').value = text.replace(/\r\n?/g, '\n');
+    readOutline();
+  } catch (error) {
+    if (version === outlineVersion) $('outline-message').textContent = error.message;
+  }
+});
+$('outline-open').addEventListener('click', () => {
+  if (!outlineSelection) return;
+  replaceSource(outlineSelection.source, outlineName + ' · ' + outlineSelection.name + ' (L' + outlineSelection.start + ')');
+  location.hash = 'analyzer';
+  analyze();
+});
+loadPair();
+setupGrowth();
+loadExample(EXAMPLES[0], false);
+route();
+connect().then(status => {
+  if (status.ready && state.page === 'analyzer' && !state.report && state.sample && !state.busy) analyze();
+}).catch(() => {
+  $('local-state').classList.add('offline');
+  $('local-state').replaceChildren(el('i'), 'Local server unavailable');
+});

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5fa">
+  <title>ComplexityLens · Python Complexity Workbench</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/examples.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to workbench</a>
+  <div class="shell">
+    <aside class="rail" aria-label="Workbench navigation">
+      <a class="brand" href="#analyzer" aria-label="ComplexityLens home"><span class="brand-icon" aria-hidden="true"><i></i></span><span>Complexity<span class="brand-accent">Lens</span><small>RESEARCH WORKBENCH</small></span></a>
+      <div class="nav-caption">WORKBENCH</div>
+      <nav class="nav-list">
+        <a data-route="analyzer" href="#analyzer"><span class="nav-icon" aria-hidden="true">⌘</span> Analyzer</a>
+        <a data-route="functions" href="#functions"><span class="nav-icon" aria-hidden="true">ƒ</span> Function explorer</a>
+        <a data-route="examples" href="#examples"><span class="nav-icon" aria-hidden="true">▤</span> Example library</a>
+        <a data-route="growth" href="#growth"><span class="nav-icon" aria-hidden="true">↗</span> Growth explorer</a>
+      </nav>
+      <div class="nav-caption second">RESEARCH</div>
+      <nav class="nav-list">
+        <a data-route="models" href="#models"><span class="nav-icon" aria-hidden="true">◈</span> Model lab</a>
+        <a data-route="experiments" href="#experiments"><span class="nav-icon" aria-hidden="true">⇄</span> Experiment lab</a>
+        <a data-route="guide" href="#guide"><span class="nav-icon" aria-hidden="true">ⓘ</span> Project guide</a>
+      </nav>
+      <div class="rail-bottom">
+        <span class="rail-chip"><i></i> On-device inference</span>
+        <small>Deep Learning PBL</small>
+      </div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <header class="topbar">
+        <div class="breadcrumb"><span>Workbench</span><span class="slash">/</span><strong id="crumb">Analyzer</strong></div>
+        <div class="top-actions"><span class="local-state" id="local-state"><i></i> Checking model</span><a class="button button-small" href="#guide">Project guide <span aria-hidden="true">↗</span></a></div>
+      </header>
+      <div class="content">
+        <section id="page-analyzer" class="page">
+          <section class="hero" aria-labelledby="hero-title">
+            <div class="hero-copy">
+              <div class="hero-kicker"><i></i> NEURO-SYMBOLIC CODE ANALYSIS</div>
+              <h1 id="hero-title">See how your<br>Python code scales.</h1>
+              <p>Estimate time complexity, trace costly operations, and compare what CodeBERT and Python’s syntax tree each contribute.</p>
+            </div>
+            <canvas id="hero-art" class="hero-art" aria-hidden="true"></canvas>
+            <div class="hero-axis" aria-hidden="true"><span>INPUT SIZE</span><b>n →</b></div>
+          </section>
+          <div class="section-heading">
+            <div><h2>Analysis workspace</h2><p>Start with an example or bring your own Python.</p></div>
+            <div class="workspace-actions"><label class="select-wrap"><span class="sr-only">Load an example</span><select id="sample-select"><option value="">Load an example</option></select></label><button id="upload" class="button" type="button"><span aria-hidden="true">↑</span> Upload .py</button><input type="file" id="file" accept=".py,text/x-python" hidden></div>
+          </div>
+          <div class="workspace-grid">
+            <article class="editor card" aria-labelledby="editor-title">
+              <div class="editor-head"><div class="file-label"><span class="file-symbol" aria-hidden="true">⌑</span><h3 id="editor-title">membership.py</h3></div><button type="button" id="clear-source" class="ghost dark-ghost">Clear</button></div>
+              <div id="code-shell" class="code-shell">
+                <div class="line-numbers" id="line-numbers" aria-hidden="true"></div>
+                <div class="code-input"><pre id="highlight" aria-hidden="true"></pre><textarea id="source" aria-label="Python source code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
+              </div>
+              <div class="editor-bottom"><span><b>Python 3</b><i></i><span id="source-size"></span></span><kbd title="Analyze shortcut">Ctrl + Enter</kbd></div>
+              <div class="run-bar"><button type="button" class="button primary" id="analyze"><span aria-hidden="true">▷</span> Analyze code</button><span class="run-note" id="run-note">Source stays on this device</span></div>
+              <div class="editor-compare"><button type="button" class="button button-small" id="save-baseline">Save baseline</button><button type="button" class="button button-small" id="compare-baseline" disabled>Compare with editor</button><span id="baseline-status" role="status">Save this version, then edit your code.</span></div>
+            </article>
+            <article id="prediction-card" class="prediction card" aria-labelledby="prediction-title">
+              <div class="card-heading"><div><h3 id="prediction-title">Complexity estimate</h3><p>Worst-case time category</p></div><span class="tag violet" id="model-tag">HYBRID MODEL</span></div>
+              <div id="prediction-body" aria-live="polite"><div class="result-placeholder"><span aria-hidden="true">◈</span><b>Ready to analyze</b><p>The selected model will score all seven categories here.</p></div></div>
+            </article>
+          </div>
+          <div class="error-box" id="analysis-error" role="alert" hidden></div>
+          <section class="insights card" aria-labelledby="insights-title">
+            <div class="card-heading"><div><h3 id="insights-title">Analysis details</h3><p id="details-summary">Inspect evidence and compare the three model branches.</p></div><div class="report-actions"><button id="copy-report" class="button button-small" disabled>Copy report</button><label class="select-wrap"><span class="sr-only">Download report</span><select id="export-report" disabled><option value="">Download report</option><option value="json">JSON report</option><option value="md">Markdown report</option></select></label></div></div>
+            <div class="tabbar" role="tablist" aria-label="Analysis details" id="detail-tabs">
+              <button type="button" role="tab" id="tab-evidence" aria-controls="detail-panel" data-tab="evidence">AST evidence</button>
+              <button type="button" role="tab" id="tab-findings" aria-controls="detail-panel" data-tab="findings">Optimizations</button>
+              <button type="button" role="tab" id="tab-models" aria-controls="detail-panel" data-tab="models">Model comparison</button>
+              <button type="button" role="tab" id="tab-features" aria-controls="detail-panel" data-tab="features">Feature vector</button>
+            </div>
+            <div class="detail-panel" id="detail-panel" role="tabpanel" aria-labelledby="tab-evidence"><p class="muted">Run an analysis to inspect the result.</p></div>
+          </section>
+          <section id="history-panel" class="history card" hidden><div class="card-heading"><div><h3>Recent analyses</h3><p>Available until this tab reloads.</p></div><button class="button button-small" id="clear-history">Clear history</button></div><div id="history-list"></div></section>
+        </section>
+
+        <section id="page-examples" class="page" hidden>
+          <div class="page-intro"><span class="eyebrow">CLASSROOM EXAMPLES</span><h1>Example library</h1><p>Load a small Python program with a worked complexity argument. Compare the argument with the model’s result.</p></div>
+          <div class="filter-row" id="example-filters" aria-label="Filter examples"></div><div class="example-grid" id="example-grid"></div>
+        </section>
+
+        <section id="page-growth" class="page" hidden>
+          <div class="page-intro"><span class="eyebrow">ASYMPTOTIC GROWTH</span><h1>Growth explorer</h1><p>Compare theoretical operation counts as input size changes.</p></div>
+          <div class="growth-grid"><section class="card growth-chart"><div class="card-heading"><div><h3>Work versus input size</h3><p>Unit coefficients · logarithmic y-axis</p></div><span class="tag violet">THEORETICAL</span></div><canvas id="growth-canvas" aria-label="Curves for selected growth functions" role="img"></canvas><div id="growth-legend" class="chart-legend"></div></section>
+          <section class="card growth-control"><h3>Set the input size</h3><output id="growth-value" for="growth-size">64</output><label for="growth-size">Number of input elements</label><input id="growth-size" type="range" min="4" max="128" value="64"><div class="range-labels"><span>4</span><span>128</span></div><h3>Growth functions</h3><div id="growth-checks"></div></section></div>
+          <section class="card growth-table"><div class="card-heading"><div><h3>Counts at the selected input size</h3><p>Operation-count functions use n as their only variable.</p></div></div><div id="growth-table"></div></section>
+        </section>
+
+        <section id="page-models" class="page" hidden>
+          <div class="page-intro"><span class="eyebrow">HELD-OUT EVALUATION</span><h1>Model lab</h1><p>See how the three branches performed on unseen CodeComplex problems.</p></div>
+          <div id="evaluation" aria-live="polite"><div class="card loading-note">Loading the saved benchmark results…</div></div>
+        </section>
+
+        <section id="page-guide" class="page" hidden>
+          <div class="page-intro"><span class="eyebrow">DEEP LEARNING PBL</span><h1>Project guide</h1><p>How the predictor works and how to present the experiment.</p></div>
+          <section class="card guide-pipeline"><div class="card-heading"><div><h3>From source code to prediction</h3><p>One Python input, two representations, three trained classifiers.</p></div></div><div class="pipeline"><div><small>INPUT</small><b>Python source</b><span>Text and syntax validation</span></div><span aria-hidden="true">→</span><div><small>ENCODE</small><b>CodeBERT + AST</b><span>768 learned dimensions · 45 structural features</span></div><span aria-hidden="true">→</span><div><small>FUSE</small><b>Two hidden layers</b><span>Concatenation · 96 → 48 units</span></div><span aria-hidden="true">→</span><div><small>PREDICT</small><b>7 class scores</b><span>Temperature scaled on validation</span></div></div></section>
+          <div class="guide-grid"><section class="card guide-copy"><h3>A four-minute demo</h3><ol><li>Analyze <a href="#example-membership">Repeated membership</a> and select its source line from the evidence.</li><li>Open <strong>Optimizations</strong> and discuss the set conversion conditions and extra memory.</li><li>Compare <a href="#example-fixed">Fixed inner bound</a> with <a href="#example-pairs">Nested pair search</a>. Explain the growth difference.</li><li>Open the <a href="#models">Model lab</a>. Compare macro-F1 and explain one frequent error on unseen problems.</li></ol></section><section class="card guide-copy"><h3>Interpret the result</h3><ul><li>Each head estimates a dataset category from code. Scores can be wrong on shorter snippets and unfamiliar patterns.</li><li>Line-level evidence and optimization rules come from the syntax tree. They show what the parser observed.</li><li>NP-hard* is the dataset’s seventh class. The label does not establish a problem’s hardness or determine its growth curve.</li><li>The app parses Python text locally. Library calls and submitted code are never run.</li></ul></section></div>
+          <section class="card guide-copy"><h3>Research references</h3><ul><li><a href="https://aclanthology.org/2025.findings-emnlp.1069/" target="_blank" rel="noopener noreferrer">CodeComplex · Baik et al., Findings of EMNLP 2025 ↗</a></li><li><a href="https://aclanthology.org/2020.findings-emnlp.139/" target="_blank" rel="noopener noreferrer">CodeBERT · Feng et al., Findings of EMNLP 2020 ↗</a></li><li><a href="https://docs.python.org/3/library/ast.html" target="_blank" rel="noopener noreferrer">Python abstract syntax trees ↗</a></li></ul></section>
+        </section>
+        <section id="page-functions" class="page" hidden>
+          <div class="page-intro"><h1>Function explorer</h1><p>Open a Python file and inspect one function at a time. Its original line range stays available here.</p></div>
+          <section class="card guide-copy experiment"><div class="pair-actions"><button class="button" id="outline-editor">Use current editor</button><button class="button" id="outline-upload">Open .py file</button><input id="outline-file" type="file" accept=".py" hidden></div>
+            <label for="outline-source" id="outline-name">Python file</label><textarea id="outline-source" spellcheck="false" wrap="off" placeholder="Paste a module containing functions or methods"></textarea>
+            <button id="outline-run" class="button primary">Find functions</button><p id="outline-message" role="status"></p><label id="outline-filter-label" hidden>Filter by name <input id="outline-filter" type="search" autocomplete="off"></label><div id="outline-list" class="workspace-actions"></div></section>
+          <section class="card guide-copy" id="outline-preview" hidden><h3 id="outline-title"></h3><p id="outline-location"></p><pre id="outline-code" class="code-diff"></pre><button class="button primary" id="outline-open">Analyze this function</button></section>
+        </section>
+        <section id="page-experiments" class="page" hidden>
+          <div class="page-intro"><span class="eyebrow">PAIRED EXPERIMENTS</span><h1>Experiment lab</h1><p>Change one thing in a Python function. Predict how its cost will change, then see which models noticed.</p></div>
+          <section class="card guide-copy experiment"><label for="pair-select"><strong>Choose an experiment</strong></label>
+            <select id="pair-select" class="button"></select><p id="pair-question"></p>
+            <div class="guide-grid"><label>Original<textarea id="pair-a" spellcheck="false" wrap="off"></textarea></label><label>Variant<textarea id="pair-b" spellcheck="false" wrap="off"></textarea></label></div>
+            <div class="pair-actions"><label>Your prediction for the variant <select class="button" id="pair-guess"><option>Same growth</option><option>Faster growth</option><option>Slower growth</option></select></label><button class="button primary" id="pair-run">Compare versions</button></div>
+          </section>
+          <section id="pair-results" class="card guide-copy" aria-live="polite" hidden></section>
+        </section>
+        <footer class="footer"><span>ComplexityLens <b>·</b> Python static analysis</span><span>CodeBERT + AST <b>·</b> PBL research prototype</span></footer>
+      </div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

@@ -1,0 +1,356 @@
+{
+  "demos": [
+    {
+      "name": "membership",
+      "expected": "O(n · m)",
+      "before": "O(1)",
+      "after": "O(n · m)",
+      "routed": true
+    },
+    {
+      "name": "index",
+      "expected": "O(1)",
+      "before": "O(1)",
+      "after": "O(1)",
+      "routed": true
+    },
+    {
+      "name": "halve",
+      "expected": "O(log n)",
+      "before": "O(1)",
+      "after": "O(log n)",
+      "routed": true
+    },
+    {
+      "name": "linear",
+      "expected": "O(n)",
+      "before": "O(1)",
+      "after": "O(n)",
+      "routed": true
+    },
+    {
+      "name": "sort",
+      "expected": "O(n log n)",
+      "before": "O(n³)",
+      "after": "O(n log n)",
+      "routed": true
+    },
+    {
+      "name": "pairs",
+      "expected": "O(n²)",
+      "before": "O(1)",
+      "after": "O(n²)",
+      "routed": true
+    },
+    {
+      "name": "fixed",
+      "expected": "O(n)",
+      "before": "O(1)",
+      "after": "O(n)",
+      "routed": true
+    },
+    {
+      "name": "cubic",
+      "expected": "O(n³)",
+      "before": "O(1)",
+      "after": "O(n³)",
+      "routed": true
+    },
+    {
+      "name": "fibonacci",
+      "expected": "Exponential",
+      "before": "O(1)",
+      "after": "Exponential",
+      "routed": true
+    },
+    {
+      "name": "prefix",
+      "expected": "O(n · m)",
+      "before": "O(1)",
+      "after": "O(n · m)",
+      "routed": true
+    },
+    {
+      "name": "queue",
+      "expected": "O(n²)",
+      "before": "O(1)",
+      "after": "O(n²)",
+      "routed": true
+    }
+  ],
+  "probes": [
+    {
+      "name": "middle element",
+      "expected": "O(1)",
+      "before": "O(1)",
+      "after": "O(1)",
+      "routed": true
+    },
+    {
+      "name": "coordinate change",
+      "expected": "O(1)",
+      "before": "O(1)",
+      "after": "O(1)",
+      "routed": true
+    },
+    {
+      "name": "number of base-seven digits",
+      "expected": "O(log n)",
+      "before": "O(1)",
+      "after": "O(log n)",
+      "routed": true
+    },
+    {
+      "name": "geometric growth",
+      "expected": "O(log n)",
+      "before": "O(log n)",
+      "after": "O(log n)",
+      "routed": true
+    },
+    {
+      "name": "successive scans",
+      "expected": "O(n)",
+      "before": "O(1)",
+      "after": "O(n)",
+      "routed": true
+    },
+    {
+      "name": "count truthy values",
+      "expected": "O(n)",
+      "before": "O(1)",
+      "after": "O(n)",
+      "routed": true
+    },
+    {
+      "name": "fixed sample per row",
+      "expected": "O(n)",
+      "before": "O(1)",
+      "after": "O(n)",
+      "routed": true
+    },
+    {
+      "name": "sort reversed",
+      "expected": "O(n log n)",
+      "before": "O(1)",
+      "after": "O(n log n)",
+      "routed": true
+    },
+    {
+      "name": "sort then index",
+      "expected": "O(n log n)",
+      "before": "O(1)",
+      "after": "O(n log n)",
+      "routed": true
+    },
+    {
+      "name": "triangular loop",
+      "expected": "O(n²)",
+      "before": "O(1)",
+      "after": "O(n²)",
+      "routed": true
+    },
+    {
+      "name": "pair differences",
+      "expected": "O(n²)",
+      "before": "O(1)",
+      "after": "O(n²)",
+      "routed": true
+    },
+    {
+      "name": "three index combinations",
+      "expected": "O(n³)",
+      "before": "O(1)",
+      "after": "O(n³)",
+      "routed": true
+    },
+    {
+      "name": "cross distances",
+      "expected": "O(n · m)",
+      "before": "O(1)",
+      "after": "O(n · m)",
+      "routed": true
+    },
+    {
+      "name": "two recursive branches",
+      "expected": "Exponential",
+      "before": "O(1)",
+      "after": "Exponential",
+      "routed": true
+    },
+    {
+      "name": "linear recursive descent",
+      "expected": "O(n)",
+      "before": "O(1)",
+      "after": "O(n)",
+      "routed": true
+    },
+    {
+      "name": "binary search",
+      "expected": "O(log n)",
+      "before": "O(log n)",
+      "after": "O(log n)",
+      "routed": false
+    }
+  ],
+  "final_checks": [
+    {
+      "name": "field access",
+      "expected": "O(1)",
+      "before": "O(1)",
+      "after": "O(1)",
+      "routed": true
+    },
+    {
+      "name": "thirds counter",
+      "expected": "O(log n)",
+      "before": "O(log n)",
+      "after": "O(log n)",
+      "routed": true
+    },
+    {
+      "name": "bounded inner iterations",
+      "expected": "O(n)",
+      "before": "O(1)",
+      "after": "O(n)",
+      "routed": true
+    },
+    {
+      "name": "mean absolute deviation",
+      "expected": "O(n)",
+      "before": "O(1)",
+      "after": "O(n)",
+      "routed": true
+    },
+    {
+      "name": "sort timestamps",
+      "expected": "O(n log n)",
+      "before": "O(1)",
+      "after": "O(n log n)",
+      "routed": true
+    },
+    {
+      "name": "all index gaps",
+      "expected": "O(n²)",
+      "before": "O(1)",
+      "after": "O(n²)",
+      "routed": true
+    },
+    {
+      "name": "three-way product",
+      "expected": "O(n³)",
+      "before": "O(1)",
+      "after": "O(n³)",
+      "routed": true
+    },
+    {
+      "name": "rectangular checksum",
+      "expected": "O(n · m)",
+      "before": "O(1)",
+      "after": "O(n · m)",
+      "routed": true
+    },
+    {
+      "name": "staircase choices",
+      "expected": "Exponential",
+      "before": "O(1)",
+      "after": "Exponential",
+      "routed": true
+    },
+    {
+      "name": "shrinking nested bound",
+      "expected": "O(n log n)",
+      "before": "O(log n)",
+      "after": "O(n log n)",
+      "routed": true
+    }
+  ],
+  "followup": [
+    {
+      "name": "pair equality mask",
+      "expected": "O(n²)",
+      "before": "O(1)",
+      "after": "O(n²)",
+      "routed": true
+    },
+    {
+      "name": "filtered distances",
+      "expected": "O(n²)",
+      "before": "O(1)",
+      "after": "O(n²)",
+      "routed": true
+    },
+    {
+      "name": "constant inner width",
+      "expected": "O(n)",
+      "before": "O(1)",
+      "after": "O(n)",
+      "routed": true
+    },
+    {
+      "name": "rectangular table",
+      "expected": "O(n · m)",
+      "before": "O(1)",
+      "after": "O(n · m)",
+      "routed": true
+    },
+    {
+      "name": "quartering per iteration",
+      "expected": "O(n log n)",
+      "before": "O(log n)",
+      "after": "O(n log n)",
+      "routed": true
+    },
+    {
+      "name": "shared geometric budget",
+      "expected": "O(n)",
+      "before": "O(log n)",
+      "after": "O(n)",
+      "routed": true
+    }
+  ],
+  "contest": {
+    "total": 504,
+    "routed": 0,
+    "before": {
+      "accuracy": 0.5952380952380952,
+      "macro_f1": 0.513548057880082
+    },
+    "after": {
+      "accuracy": 0.6408730158730159,
+      "macro_f1": 0.5489137489491316
+    },
+    "route": "Contest classifier",
+    "common_errors": [
+      {
+        "actual": "O(n log n)",
+        "predicted": "O(n)",
+        "before": 32,
+        "after": 24
+      },
+      {
+        "actual": "NP-hard*",
+        "predicted": "O(n²)",
+        "before": 18,
+        "after": 12
+      },
+      {
+        "actual": "O(n)",
+        "predicted": "O(n²)",
+        "before": 15,
+        "after": 9
+      },
+      {
+        "actual": "O(n)",
+        "predicted": "O(1)",
+        "before": 13,
+        "after": 8
+      },
+      {
+        "actual": "O(n³)",
+        "predicted": "O(n²)",
+        "before": 13,
+        "after": 6
+      }
+    ]
+  }
+}
