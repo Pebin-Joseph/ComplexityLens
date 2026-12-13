@@ -1,0 +1,184 @@
+[
+  {
+    "problem": "abc102_b",
+    "split": "discovery",
+    "expected": "O(n)",
+    "before": "O(n)",
+    "after": "O(n)"
+  },
+  {
+    "problem": "abc207_a",
+    "split": "discovery",
+    "expected": "O(1)",
+    "before": "O(n)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc180_b",
+    "split": "discovery",
+    "expected": "O(n)",
+    "before": "O(1)",
+    "after": "O(n)"
+  },
+  {
+    "problem": "abc156_a",
+    "split": "discovery",
+    "expected": "O(1)",
+    "before": "O(n)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc187_b",
+    "split": "discovery",
+    "expected": "O(n²)",
+    "before": "O(n²)",
+    "after": "O(n²)"
+  },
+  {
+    "problem": "abc088_b",
+    "split": "discovery",
+    "expected": "O(n log n)",
+    "before": "O(n log n)",
+    "after": "O(n log n)"
+  },
+  {
+    "problem": "abc153_b",
+    "split": "discovery",
+    "expected": "O(n)",
+    "before": "O(n)",
+    "after": "O(n)"
+  },
+  {
+    "problem": "abc094_a",
+    "split": "discovery",
+    "expected": "O(1)",
+    "before": "O(1)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc171_b",
+    "split": "discovery",
+    "expected": "O(n log n)",
+    "before": "O(n log n)",
+    "after": "O(n log n)"
+  },
+  {
+    "problem": "abc124_b",
+    "split": "discovery",
+    "expected": "O(n²)",
+    "before": "O(n)",
+    "after": "O(n)"
+  },
+  {
+    "problem": "abc067_b",
+    "split": "discovery",
+    "expected": "O(n log n)",
+    "before": "O(n log n)",
+    "after": "O(n log n)"
+  },
+  {
+    "problem": "abc181_b",
+    "split": "discovery",
+    "expected": "O(n)",
+    "before": "O(n)",
+    "after": "O(n)"
+  },
+  {
+    "problem": "abc192_b",
+    "split": "confirmation",
+    "expected": "O(n)",
+    "before": "O(1)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc113_b",
+    "split": "confirmation",
+    "expected": "O(n)",
+    "before": "O(1)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc132_c",
+    "split": "confirmation",
+    "expected": "O(n log n)",
+    "before": "O(1)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc186_a",
+    "split": "confirmation",
+    "expected": "O(1)",
+    "before": "O(1)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc015_b",
+    "split": "confirmation",
+    "expected": "O(n)",
+    "before": "O(1)",
+    "after": "O(n)"
+  },
+  {
+    "problem": "abc213_b",
+    "split": "confirmation",
+    "expected": "O(n log n)",
+    "before": "O(n log n)",
+    "after": "O(n log n)"
+  },
+  {
+    "problem": "abc220_a",
+    "split": "confirmation",
+    "expected": "O(1)",
+    "before": "O(1)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc103_a",
+    "split": "confirmation",
+    "expected": "O(1)",
+    "before": "O(n)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc101_a",
+    "split": "final",
+    "expected": "O(1)",
+    "before": "O(1)",
+    "after": "O(n)"
+  },
+  {
+    "problem": "abc143_a",
+    "split": "final",
+    "expected": "O(1)",
+    "before": "O(n)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc163_b",
+    "split": "final",
+    "expected": "O(n)",
+    "before": "O(n)",
+    "after": "O(n)"
+  },
+  {
+    "problem": "abc055_a",
+    "split": "final",
+    "expected": "O(1)",
+    "before": "O(1)",
+    "after": "O(1)"
+  },
+  {
+    "problem": "abc064_b",
+    "split": "final",
+    "expected": "O(n)",
+    "before": "O(n)",
+    "after": "O(n)"
+  },
+  {
+    "problem": "abc142_a",
+    "split": "final",
+    "expected": "O(1)",
+    "before": "O(1)",
+    "after": "O(1)"
+  }
+]

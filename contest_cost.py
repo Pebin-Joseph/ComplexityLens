@@ -139,6 +139,82 @@ def indexed_position_cost(tree, fn, params, bisects):
     return None
 
 
+def scan_expression(expr, params):
+    """Recognize independent flat reductions with constant work per scalar item."""
+    reductions = {'sum', 'min', 'max', 'all', 'any'}
+    def classify(node):
+        if isinstance(node, ast.Constant):
+            return 0
+        if isinstance(node, (ast.Tuple, ast.BinOp)):
+            if isinstance(node, ast.Tuple) and node is not expr:
+                return None
+            if isinstance(node, ast.BinOp) and not isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv)):
+                if not (isinstance(node.op, ast.Pow) and isinstance(node.right, ast.Constant) and node.right.value == 0.5):
+                    return None
+            parts = node.elts if isinstance(node, ast.Tuple) else [node.left, node.right]
+            costs = [classify(part) for part in parts]
+            if all(cost is not None for cost in costs):
+                return max(costs, default=0)
+        if not isinstance(node, ast.Call) or node.keywords or len(node.args) != 1:
+            return None
+        arg = node.args[0]
+        if isinstance(node.func, ast.Attribute) and node.func.attr == 'count':
+            if (isinstance(node.func.value, ast.Name) and node.func.value.id in params
+                    and isinstance(arg, ast.Constant) and isinstance(arg.value, (int, str))):
+                return 1
+        if not isinstance(node.func, ast.Name) or node.func.id in params:
+            return None
+        if isinstance(arg, ast.Name) and arg.id in params:
+            return 0 if node.func.id == 'len' else 1 if node.func.id in reductions else None
+        if node.func.id not in reductions or not isinstance(arg, ast.GeneratorExp) or len(arg.generators) != 1:
+            return None
+        clause = arg.generators[0]
+        if (clause.ifs or clause.is_async or not isinstance(clause.iter, ast.Name)
+                or clause.iter.id not in params or not isinstance(clause.target, ast.Name)):
+            return None
+        for item in ast.walk(arg.elt):
+            if isinstance(item, ast.Name) and item.id not in {clause.target.id, 'abs'}:
+                return None
+            if isinstance(item, ast.Call) and not (isinstance(item.func, ast.Name) and item.func.id == 'abs'
+                    and 'abs' not in params and clause.target.id != 'abs' and len(item.args) == 1 and not item.keywords):
+                return None
+            if not isinstance(item, (ast.Name, ast.Load, ast.Constant, ast.Call, ast.BinOp, ast.Add, ast.Sub, ast.Mult)):
+                return None
+        return 1
+    return classify(expr) == 1
+
+
+def routed_cost(tree, selected, classroom):
+    if selected in (0, 2) and len(tree.body) == 1 and isinstance(tree.body[0], ast.FunctionDef):
+        fn = tree.body[0]
+        if (not fn.decorator_list and len(fn.body) == 1 and isinstance(fn.body[0], ast.Return)
+                and not fn.args.vararg and not fn.args.kwarg):
+            params = {arg.arg for arg in fn.args.args + fn.args.posonlyargs + fn.args.kwonlyargs}
+            # Numeric operations are constant cost under the contest scalar model.
+            # A single iterable argument to min/max instead requires a scan.
+            def numeric(node):
+                if isinstance(node, ast.Name):
+                    return node.id in params
+                if isinstance(node, ast.Constant):
+                    return type(node.value) in (int, float)
+                if isinstance(node, ast.BinOp):
+                    return (isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod))
+                            and numeric(node.left) and numeric(node.right))
+                return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                        and node.func.id in {'min', 'max'} - params and len(node.args) >= 2
+                        and not node.keywords and all(numeric(arg) for arg in node.args))
+
+            expr = fn.body[0].value
+            if selected == 0 and expr and scan_expression(expr, params):
+                return 2, 'Independent reductions scan the input with bounded work per scalar item.'
+            if (selected == 2 and expr and numeric(expr) and any(isinstance(n, ast.Sub) for n in ast.walk(expr))
+                    and any(isinstance(n, ast.Call) for n in ast.walk(expr))):
+                return 0, 'For bounded-width numeric inputs, this expression does a fixed number of arithmetic operations and scalar comparisons.'
+    if selected == 0 or (selected == 2 and not classroom):
+        return cost_evidence(tree, indexed_only=selected == 2)
+    return None
+
+
 def cost_evidence(tree, *, indexed_only=False):
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
     if len(functions) != 1 or any(not isinstance(n, (ast.Import, ast.ImportFrom, ast.FunctionDef)) for n in tree.body):

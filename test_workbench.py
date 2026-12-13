@@ -16,6 +16,18 @@ def analyze_structure(code):
 
 
 class WorkbenchTest(unittest.TestCase):
+    def test_scalar_and_scan_evidence(self):
+        from contest_cost import routed_cost
+
+        def evidence(expression, selected):
+            return routed_cost(ast.parse('def f(a, b):\n    return ' + expression), selected, True)
+
+        self.assertEqual(evidence('max(0, a-b)', 2)[0], 0)
+        self.assertEqual(evidence('sum(abs(x) for x in a) + b.count(1)', 0)[0], 2)
+        self.assertIsNone(evidence('max(a)-min(b)', 2))
+        self.assertIsNone(evidence('sum(x.count(1) for x in a)', 0))
+        self.assertIsNone(evidence('(1,) * sum(a)', 0))
+
     def test_insort_evidence_distinguishes_growth_from_bounded_storage(self):
         from contest_cost import cost_evidence
 

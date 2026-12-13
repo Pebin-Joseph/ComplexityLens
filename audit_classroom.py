@@ -12,7 +12,7 @@ import numpy as np
 from app import Lab
 from classroom import ClassroomModel
 from contest_model import ContestModel
-from contest_cost import cost_evidence
+from contest_cost import routed_cost
 from heads import CLASSES, LABELS, MODES, model_inputs, score
 from structure import extract
 from train_classroom import curriculum
@@ -112,8 +112,7 @@ def main():
                       if contest and not adapted else np.mean([v.astype(float) for v in branches.values()], axis=0))
             top = scores.argmax()
             selected = adapted['index'] if adapted else top
-            evidence = (cost_evidence(tree, indexed_only=selected == 2)
-                        if selected == 0 or (not adapted and selected == 2) else None)
+            evidence = routed_cost(tree, selected, bool(adapted))
             after.append(LABELS[evidence[0]] if evidence else adapted['label'] if adapted else LABELS[top])
             truth.append(LABELS[CLASSES.index(entry['class'])])
             routed += int(adapted is not None)
