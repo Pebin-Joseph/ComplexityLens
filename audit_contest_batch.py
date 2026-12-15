@@ -43,13 +43,36 @@ FINAL = [
 ]
 
 
+FRESH_CHECKS = [
+    ('abc095_a', 'O(1)', "700 + 100*a.count('o')", ('oxo',), 900),
+    ('abc150_b', 'O(n)', "a.count('ABC')", ('ABCABC',), 2),
+    ('abc272_a', 'O(n)', 'sum(a)', ([2, 7, 1],), 10),
+    ('abc329_b', 'O(n log n)', 'sorted(set(a))[-2]', ([5, 2, 5, 4],), 4),
+    ('abc152_a', 'O(1)', 'x == y', (3, 2), False),
+    ('abc184_a', 'O(1)', 'a[0]*a[3]-a[1]*a[2]', ([1, 2, 3, 4],), -2),
+]
+
+HOLDOUT = [
+    ('abc141_b', 'O(n)', "all(c != ('L' if i%2 == 0 else 'R') for i,c in enumerate(a))", ('RUDL',), True),
+    ('abc324_a', 'O(n)', 'all(x == a[0] for x in a)', ([3, 3, 2],), False),
+    ('abc088_a', 'O(1)', 'x % 500 <= y', (2018, 18), True),
+    ('abc164_a', 'O(1)', 'x <= y', (4, 2), False),
+    ('abc142_b', 'O(n)', 'sum(h >= x for h in a)', ([150, 160, 170], 160), 2),
+]
+
+# Only exact lengths specified by the problem are included in the source.
+FIXED_LENGTH = {'abc101_a': 4, 'abc095_a': 3}
+
+
 def main():
     lab = Lab(Path(__file__).parent / 'models')
     rows = []
-    for split, cases in [('discovery', DISCOVERY), ('confirmation', CONFIRMATION), ('final', FINAL)]:
+    for split, cases in [('discovery', DISCOVERY), ('confirmation', CONFIRMATION), ('final', FINAL),
+                         ('fresh', FRESH_CHECKS), ('holdout', HOLDOUT)]:
         for problem, expected, expression, args, answer in cases:
             names = ('a', 'x', 'y') if isinstance(args[0], (list, str)) else ('x', 'y', 'z')
-            source = f"def solve({', '.join(names[:len(args)])}):\n    return {expression}"
+            guard = f"    assert len(a) == {FIXED_LENGTH[problem]}\n" if problem in FIXED_LENGTH else ''
+            source = f"def solve({', '.join(names[:len(args)])}):\n{guard}    return {expression}"
             scope = {}
             exec(source, scope)
             assert scope['solve'](*args) == answer, problem

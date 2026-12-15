@@ -184,7 +184,133 @@ def scan_expression(expr, params):
     return classify(expr) == 1
 
 
+def reduction_evidence(expr, params):
+    """Compose costs only across scalar expressions with known iteration bounds."""
+    def named(node, name):
+        return isinstance(node, ast.Name) and node.id == name and name not in params
+
+    def sequence(node):
+        return isinstance(node, ast.Name) and node.id in params
+
+    def call(node, name):
+        return (isinstance(node, ast.Call) and named(node.func, name)
+                and len(node.args) == 1 and not node.keywords)
+
+    def indices(node):
+        if call(node, 'range') and call(node.args[0], 'len') and sequence(node.args[0].args[0]):
+            return node.args[0].args[0].id
+
+    def cost(node, scalars, indexed=None, character=None):
+        def sub(value):
+            return cost(value, scalars, indexed, character)
+
+        if isinstance(node, ast.Constant) or isinstance(node, ast.Name) and node.id in scalars:
+            return 0
+        if call(node, 'len') and sequence(node.args[0]):
+            return 0
+        if isinstance(node, ast.Subscript) and sequence(node.value) and sub(node.slice) == 0:
+            return 0
+        if isinstance(node, ast.Subscript) and call(node.value, 'sorted') and sub(node.slice) == 0:
+            arg = node.value.args[0]
+            if sequence(arg) or call(arg, 'set') and sequence(arg.args[0]):
+                return 3
+        if call(node, 'abs'):
+            return sub(node.args[0])
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name) and node.func.value.id == character
+                and node.func.attr in {'isupper', 'islower', 'isdigit', 'isalpha'}
+                and not node.args and not node.keywords):
+            return 0
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            return sub(node.operand)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.FloorDiv, ast.Mult, ast.Mod)):
+            parts = [node.left, node.right]
+        elif isinstance(node, ast.Compare):
+            if not all(isinstance(op, (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for op in node.ops):
+                return None
+            parts = [node.left, *node.comparators]
+        elif isinstance(node, ast.IfExp):
+            parts = [node.test, node.body, node.orelse]
+        else:
+            parts = []
+        if parts:
+            costs = [sub(part) for part in parts]
+            return max(costs) if None not in costs else None
+        if not isinstance(node, ast.Call) or len(node.args) != 1 or not isinstance(node.func, ast.Name):
+            return None
+        arg = node.args[0]
+        if (indexed and node.func.id in {'min', 'max', 'sum'} - params and not node.keywords
+                and isinstance(arg, ast.Subscript) and sequence(arg.value) and arg.value.id == indexed[1]
+                and isinstance(arg.slice, ast.Slice) and arg.slice.step is None):
+            bounds = arg.slice
+            if (bounds.lower is None) != (bounds.upper is None):
+                end = bounds.lower or bounds.upper
+                # Accept i and i +/- a constant, excluding bounded endpoints like i % 2.
+                if (isinstance(end, ast.BinOp) and isinstance(end.op, (ast.Add, ast.Sub))
+                        and isinstance(end.right, ast.Constant) and type(end.right.value) is int):
+                    end = end.left
+                if isinstance(end, ast.Name) and end.id == indexed[0]:
+                    return 2
+        source = indices(arg)
+        if (source and node.func.id in {'min', 'max'} - params and len(node.keywords) == 1
+                and node.keywords[0].arg == 'key' and not indexed and not character):
+            key = node.keywords[0].value
+            if (isinstance(key, ast.Lambda) and len(key.args.args) == 1 and not key.args.defaults
+                    and not key.args.posonlyargs and not key.args.kwonlyargs
+                    and not key.args.vararg and not key.args.kwarg):
+                name = key.args.args[0].arg
+                if name not in params | {'abs', 'len'} and cost(key.body, (params - {source}) | {name}) == 0:
+                    return 2
+        if node.func.id not in {'sum', 'min', 'max', 'all', 'any'} - params or node.keywords:
+            return None
+        if not isinstance(arg, ast.GeneratorExp) or len(arg.generators) != 1 or indexed or character:
+            return None
+        clause = arg.generators[0]
+        if clause.ifs or clause.is_async:
+            return None
+        target = clause.target
+        if isinstance(target, ast.Name) and indices(clause.iter) and target.id not in params:
+            inner = cost(arg.elt, {target.id}, (target.id, indices(clause.iter)))
+            return {0: 2, 2: 4}.get(inner)
+        if (call(clause.iter, 'enumerate') and sequence(clause.iter.args[0]) and isinstance(target, ast.Tuple)
+                and len(target.elts) == 2 and all(isinstance(n, ast.Name) for n in target.elts)):
+            i, c = (n.id for n in target.elts)
+            if len({i, c}) == 2 and not {i, c} & params and cost(arg.elt, {i, c}, character=c) == 0:
+                return 2
+        return None
+
+    rank = cost(expr, set())
+    reasons = {2: 'The reduction visits up to n items with constant work per scalar item.',
+               3: 'Sorting the input dominates scalar indexing and arithmetic in the comparison model.',
+               4: 'Across n iterations the prefix or suffix lengths sum to quadratic work.'}
+    return (rank, reasons[rank]) if rank in reasons else None
+
+
 def routed_cost(tree, selected, classroom):
+    if len(tree.body) == 1 and isinstance(tree.body[0], ast.FunctionDef):
+        fn = tree.body[0]
+        params = {arg.arg for arg in fn.args.args + fn.args.posonlyargs + fn.args.kwonlyargs}
+        if not fn.decorator_list and not fn.args.vararg and not fn.args.kwarg and isinstance(fn.body[-1], ast.Return) and fn.body[-1].value is not None:
+            expr = fn.body[-1].value
+            if len(fn.body) == 2 and isinstance(fn.body[0], ast.Assert):
+                test = fn.body[0].test
+                if not (isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], ast.Eq)):
+                    return None
+                length, bound = test.left, test.comparators[0]
+                if isinstance(length, ast.Constant):
+                    length, bound = bound, length
+                if (isinstance(bound, ast.Constant) and type(bound.value) is int
+                        and bound.value >= 0 and isinstance(length, ast.Call)
+                        and isinstance(length.func, ast.Name) and length.func.id == 'len'
+                        and len(length.args) == 1 and not length.keywords and isinstance(length.args[0], ast.Name)
+                        and length.args[0].id in params and scan_expression(expr, {length.args[0].id})
+                        and not params & {'len', 'sum', 'min', 'max', 'all', 'any', 'abs'}):
+                    return 0, (f"The assertion fixes the length of {length.args[0].id} at {bound.value}, "
+                               "so its scans take constant time.")
+            if len(fn.body) == 1 and selected in (0, 2):
+                reason = reduction_evidence(expr, params)
+                if reason and reason[0] > selected:
+                    return reason
     if selected in (0, 2) and len(tree.body) == 1 and isinstance(tree.body[0], ast.FunctionDef):
         fn = tree.body[0]
         if (not fn.decorator_list and len(fn.body) == 1 and isinstance(fn.body[0], ast.Return)

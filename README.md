@@ -42,6 +42,14 @@ Open **Experiment lab** for an audience prediction exercise. Select **Change one
 
 Other examples cover halving, sorting, recursion, repeated slice sums and list-based queues. For simple functions, the analyzer also shows a conditional static upper bound and the source lines used to derive it. The workbench accepts pasted code and UTF-8 .py files. Ctrl+Enter runs inference. Recent runs are available in the open tab for comparison and restoration.
 
+When a problem guarantees an exact length, include it in the function so Auto can explain the bound. For example, the two scans below take constant time on four-character inputs. Remove the assertion to analyze arbitrary-length strings, where the scans take O(n).
+
+```python
+def score(text):
+    assert len(text) == 4
+    return text.count('+') - text.count('-')
+```
+
 ## Model card
 
 The analyzer opens in **Auto**. For a familiar short single function it uses a supervised nearest-neighbor classifier that combines structural features with the original hybrid's seven class scores. The classroom labels include exponential growth and a two-input product. The UI reports a neighbor vote share, which measures agreement among nearby training templates. Other snippets use the contest classifier, a blend of a ridge model and the three-head ensemble. Use the Hybrid button to inspect the original response.

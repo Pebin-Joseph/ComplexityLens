@@ -16,6 +16,35 @@ def analyze_structure(code):
 
 
 class WorkbenchTest(unittest.TestCase):
+    def test_fixed_length_applies_only_to_the_scanned_parameter(self):
+        from contest_cost import routed_cost
+
+        def evidence(guard):
+            code = f"def score(text, other):\n    assert {guard}\n    return text.count('a')"
+            return routed_cost(ast.parse(code), 2, True)
+
+        self.assertEqual(evidence('len(text) == 8')[0], 0)
+        self.assertEqual(evidence('12 == len(text)')[0], 0)
+        self.assertIsNone(evidence('len(other) == 8'))
+        self.assertIsNone(evidence('len(text) == len(other)'))
+        self.assertIsNone(evidence('len(text) != 8'))
+        plain = ast.parse("def score(text):\n    return text.count('+') - text.count('-')")
+        self.assertEqual(routed_cost(plain, 0, True)[0], 2)
+
+    def test_reductions_require_known_bounds_and_scalar_work(self):
+        from contest_cost import routed_cost
+
+        def evidence(expression):
+            return routed_cost(ast.parse(f'def f(values):\n    return {expression}'), 0, False)
+
+        self.assertEqual(evidence('sum(min(values[j:]) for j in range(len(values)))')[0], 4)
+        self.assertEqual(evidence('max(range(len(values)), key=lambda k: -values[k])')[0], 2)
+        self.assertEqual(evidence('any(ch.isdigit() for pos,ch in enumerate(values))')[0], 2)
+        self.assertEqual(evidence('sorted(values)[-1]')[0], 3)
+        self.assertIsNone(evidence('sum(sum(values[:j%3]) for j in range(len(values)))'))
+        self.assertIsNone(evidence('max(range(len(values)), key=lambda k: sum(values[:k]))'))
+        self.assertIsNone(evidence('sorted(values, key=custom)[0]'))
+
     def test_scalar_and_scan_evidence(self):
         from contest_cost import routed_cost
 

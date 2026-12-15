@@ -153,3 +153,11 @@ Run `python audit_contest_batch.py` for 26 new original Python solution kernels 
 Against release `1648839`, discovery improved from 8/12 to 11/12. The next eight improved from 3/8 to 5/8. Both batches informed development. The final six, reserved until the two rules were implemented, scored 5/6 on both versions. ABC143 A improved, while ABC101 A regressed because the function signature omits the external fixed-length constraint. The other remaining misses were ABC124 B (a prefix scan inside a loop), ABC192 B and ABC113 B (iteration hidden inside calls), and ABC132 C (sorting inside indexed expressions). See `models/contest_batch.json` for all paired predictions.
 
 The changes apply to Auto routing. They recognize bounded-width scalar arithmetic with fixed-argument extrema and independent flat reductions over scalar collections. The learned weights are unchanged. Classroom accuracy remained 43/43 and grouped Codeforces accuracy remained 323/504.
+
+### Fixed lengths and nested reductions
+
+The follow-up compares Auto against 46bff2d on the same source for each row in models/contest_batch.json. The original 26 now score 26/26, up from 22/26 with the same constraints. The previous 21/26 result used an unconstrained ABC101 A function. Adding the problem's four-character assertion already changed that prediction in the previous release. Auto now explicitly explains the fixed bound. Removing the assertion gives O(n) for arbitrary strings.
+
+ABC124 B scans growing prefixes and takes O(n²). ABC192 B inspects enumerated characters and ABC113 B evaluates a constant-cost key across indices, both O(n) in the worst case. ABC132 C indexes sorted copies and takes O(n log n). These rules assume ordinary scalar elements and bounded-width arithmetic.
+
+All six additional checks and five further holdout kernels passed on both versions. The latter cover ABC141 B, ABC324 A, ABC088 A, ABC164 A and ABC142 B. This small sample establishes regression coverage. The earlier AtCoder suite retained 18/18, classroom retained 43/43 and grouped Codeforces retained 323/504.
