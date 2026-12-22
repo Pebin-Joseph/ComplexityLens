@@ -256,11 +256,35 @@ class WorkbenchTest(unittest.TestCase):
         result = estimate(ast.parse(source))
         self.assertEqual(result['bound'], 'O(n² · log n)')
         self.assertEqual(result['inputs'], {'n': 'len(arr)'})
+        self.assertEqual(result['space']['output'], 'O(n²)')
+        self.assertEqual(result['space']['auxiliary'], 'O(n²)')
+        self.assertEqual({(row['line'], row['kind'], row['bound']) for row in result['work']}, {
+            (4, 'Time', 'O(n²)'), (8, 'Storage', 'O(n²)'),
+            (9, 'Storage', 'O(n²)'), (9, 'Time', 'O(n² · log n)'),
+        })
         self.assertEqual(estimate(ast.parse(source.replace('    result.sort()\n', '')))['bound'], 'O(n²)')
         self.assertEqual(estimate(ast.parse(source.replace('range(i + 1, n)', 'range(8)')))['bound'], 'O(n · log n)')
         self.assertIsNone(estimate(ast.parse(source.replace('range(n)', 'result'))))
         self.assertIsNone(estimate(ast.parse(source.replace('    result.sort()', '    result = arr\n    result.sort()'))))
         self.assertIsNone(estimate(ast.parse(source.replace('            total', '            i = -n\n            total'))))
+
+    def test_symbolic_space_distinguishes_output_and_auxiliary_allocations(self):
+        cases = [
+            ('def count(xs):\n    total=0\n    for x in xs:\n        total+=x\n    return total', 'O(1)', 'O(1)'),
+            ('def combine(xs, ys):\n    out=[]\n    for x in xs:\n        for y in ys:\n            out.append(x-y)\n    return out', 'O(n · m)', 'O(1)'),
+            ('def pick(xs):\n    copy=sorted(xs)\n    return copy[0]', 'O(1)', 'O(n)'),
+            ('def rank(xs):\n    return sorted(xs)', 'O(n)', 'O(n)'),
+            ('def rank(xs):\n    xs.sort()\n    return xs', 'O(1)', 'O(n)'),
+            ('def pick(xs, flag):\n    out=[]\n    for x in xs:\n        out.append(x)\n    if flag:\n        return out', 'O(n)', 'O(n)'),
+        ]
+        lab = Lab(Path(__file__).parent / 'models')
+        for source, output, auxiliary in cases:
+            with self.subTest(source=source):
+                space = lab.preview(source)['symbolic']['space']
+                self.assertEqual((space['output'], space['auxiliary']), (output, auxiliary))
+        callback = lab.preview('def apply(xs, visit):\n    for x in xs:\n        visit(x)',
+                               {'callback_costs': {'visit': 'constant'}})
+        self.assertIsNone(callback['symbolic']['space'])
 
     def test_sort_without_a_key_uses_the_input_collection_size(self):
         source = 'def inspect(values):\n    values.sort()\n    return values[-1]'

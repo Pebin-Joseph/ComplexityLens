@@ -195,3 +195,9 @@ Run `python audit_confident_errors.py` to compare the raw learned candidate, Aut
 | Bounds derived using supplied assumptions | 0 | 0 | 7 |
 
 All seven assumption cases returned the expected conditional bound in Quick check and full analysis. The cases covered fixed-length scans, a fixed inner loop, and callbacks with constant, symbolic and input-dependent cost. A fixed initial length still triggered review when the loop could grow its input. This small suite measures behavior on the supported patterns. It does not estimate how often arbitrary submissions will be classified correctly. The 43 classroom checks retained their Auto headlines and all 37 AtCoder classifier checks passed.
+
+### Time and space breakdown
+
+For the pair collection example, the outer loop and its body take O(n²), the append site can add O(n²) items, and the final sort takes O(n² log n) time. The returned list holds up to O(n²) newly allocated output. Python's list sort can use O(n²) temporary workspace on that list.
+
+Fresh checks covered constant-space accumulation, a returned cross product with constant auxiliary space, a sorted copy consumed inside a function, a returned sorted copy, sorting an input list in place, and a conditional exit. Output space counts allocations returned to the caller. It excludes storage that already belonged to the input. Auxiliary space is a conservative peak bound, and callback time assumptions alone do not supply space bounds. The Windows app showed the same breakdown for the pair example in Quick check and full analysis. All 43 classroom headlines and 37 AtCoder classifier checks held.

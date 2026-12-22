@@ -45,6 +45,11 @@ class Bound:
         self.used_assumptions = {}
         self.resolved_callbacks = []
         self.steps = []
+        self.work = []
+        self.sort_workspace = []
+        self.temporary_storage = []
+        self.returns = []
+        self.space_supported = True
         self.read_names = set(self.parameters)
         self.body = function.body
 
@@ -106,8 +111,10 @@ class Bound:
                 and integer(node.right) and node.right.value >= 0)
 
     def sorting_cost(self, extent, line):
+        self.sort_workspace.append(extent)
         if extent == UNIT:
             return UNIT
+        self.work.append((line, 'Storage', 'Temporary sorting workspace', extent))
         variables = {name for term in extent for name, _ in term}
         self.steps.append((line, 'Sorting scales with the number of elements in the collection times its logarithm.'))
         return product(extent, tuple(((name, True),) for name in variables))
@@ -132,6 +139,12 @@ class Bound:
             return UNIT
         if isinstance(node, (ast.List, ast.Tuple)):
             return maximum(UNIT, *(self.expression(item) for item in node.elts))
+        if isinstance(node, ast.BinOp):
+            if any(isinstance(operand, (ast.List, ast.Tuple))
+                   or isinstance(operand, ast.Constant) and isinstance(operand.value, (str, bytes))
+                   or isinstance(operand, ast.Name) and operand.id in self.lists.keys() | self.aliases.keys()
+                   for operand in (node.left, node.right)):
+                self.space_supported = False
         if isinstance(node, (ast.BinOp, ast.BoolOp, ast.UnaryOp, ast.IfExp)):
             return maximum(UNIT, *(self.expression(item) for item in ast.iter_child_nodes(node) if isinstance(item, ast.expr)))
         if isinstance(node, ast.Subscript) and not isinstance(node.slice, ast.Slice):
@@ -182,12 +195,51 @@ class Bound:
                         raise Unsupported
                     argument_cost = maximum(argument_cost, product(extent, self.callback(key.id, node.lineno)))
                 if name == 'sorted':
+                    self.temporary_storage.append((node, extent))
                     return maximum(argument_cost, self.sorting_cost(extent, node.lineno))
                 return maximum(argument_cost, extent)
         raise Unsupported
 
     def sequence(self, body, depth=0):
-        return maximum(UNIT, *(self.statement(node, depth) for node in body))
+        costs = []
+        for node in body:
+            cost = self.statement(node, depth)
+            costs.append(cost)
+            if not depth and cost != UNIT:
+                value = getattr(node, 'value', None)
+                if isinstance(value, ast.Call) and call_name(value.func) in {'sort', 'sorted'}:
+                    detail = 'Sort the collection'
+                else:
+                    detail = ('Loop and its body' if isinstance(node, (ast.For, ast.While)) else
+                              'Branch and its body' if isinstance(node, ast.If) else 'Evaluate statement')
+                self.work.append((node.lineno, 'Time', detail, cost))
+        return maximum(UNIT, *costs)
+
+    def returned_storage(self, expression):
+        if isinstance(expression, ast.Name):
+            for collections in (self.lists, self.aliases):
+                if expression.id in collections:
+                    return collections[expression.id], {expression.id}
+        if isinstance(expression, ast.Call):
+            for node, extent in self.temporary_storage:
+                if node is expression:
+                    return extent, {node}
+        if isinstance(expression, (ast.List, ast.Tuple, ast.IfExp, ast.BoolOp)):
+            parts = (expression.elts if isinstance(expression, (ast.List, ast.Tuple)) else expression.values
+                     if isinstance(expression, ast.BoolOp) else [expression.body, expression.orelse])
+            storage = [self.returned_storage(part) for part in parts]
+            return maximum(UNIT, *(extent for extent, _ in storage)), set().union(*(names for _, names in storage))
+        return UNIT, set()
+
+    def space(self):
+        output = maximum(UNIT, *(extent for extent, _ in self.returns))
+        # Only exclude an allocation from workspace if every exit returns it.
+        returned = set.intersection(*(names for _, names in self.returns)) if (
+            self.returns and isinstance(self.body[-1], ast.Return)) else set()
+        temporary = [extent for node, extent in self.temporary_storage if node not in returned]
+        auxiliary = maximum(UNIT, *self.sort_workspace, *temporary,
+                            *(extent for name, extent in {**self.lists, **self.aliases}.items() if name not in returned))
+        return output, auxiliary
 
     def statement(self, node, depth):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
@@ -201,15 +253,24 @@ class Bound:
                     and method.value.id in self.lists and not call.keywords):
                 name = method.value.id
                 if method.attr == 'append' and len(call.args) == 1:
+                    if any(isinstance(part, ast.Name) and part.id in self.lists.keys() | self.aliases.keys()
+                           or isinstance(part, ast.Call) and call_name(part.func) == 'sorted'
+                           for part in ast.walk(call.args[0])):
+                        self.space_supported = False
                     cost = self.expression(call.args[0])
                     growth = UNIT
                     for extent in self.loop_work:
                         growth = product(growth, extent)
                     self.lists[name] = maximum(self.lists[name], growth)
+                    self.work.append((node.lineno, 'Storage', f'Elements added to {name}', growth))
                     self.steps.append((node.lineno, f'Each visit appends at most one element to {name}.'))
                     return cost
                 raise Unsupported
-        if isinstance(node, (ast.Return, ast.Expr)):
+        if isinstance(node, ast.Return):
+            cost = self.expression(node.value)
+            self.returns.append(self.returned_storage(node.value))
+            return cost
+        if isinstance(node, ast.Expr):
             return self.expression(node.value)
         if isinstance(node, ast.Pass):
             return UNIT
@@ -231,6 +292,7 @@ class Bound:
                 if depth or target in self.read_names:
                     raise Unsupported
                 self.aliases[target] = self.size(node.value.args[0])
+                self.temporary_storage = [(call, extent) for call, extent in self.temporary_storage if call is not node.value]
             elif isinstance(node.value, (ast.Name, ast.List, ast.Tuple)) and (
                 isinstance(node.value, (ast.List, ast.Tuple))
                 or node.value.id in self.aliases or node.value.id in self.parameters or node.value.id in self.lists
@@ -314,27 +376,38 @@ def estimate(tree: ast.Module, assumptions=None) -> dict | None:
         cost = analysis.sequence(analysis.body)
     except (Unsupported, RecursionError):
         return None
-    named = {name for term in cost for name, _ in term}
+    storage = analysis.space() if analysis.space_supported and not analysis.resolved_callbacks else None
+    named = {name for bound in (cost, *(storage or ()), *(row[3] for row in analysis.work))
+             for term in bound for name, _ in term}
     ordinary = [name for name in analysis.parameters if name in named and analysis.assumptions[name] != 'callback']
     if len(ordinary) > 4:
         return None
     symbols = dict(zip(ordinary, 'nmqk'))
     symbols.update({name: f'T({name})' for name in analysis.parameters if name in named and name not in symbols})
-    rendered = []
-    for term in cost:
-        factors = Counter(term)
-        parts = []
-        for (name, logarithm), power in sorted(factors.items(), key=lambda item: (list(symbols).index(item[0][0]), item[0][1])):
-            symbol = symbols[name]
-            factor = 'log ' + symbol if logarithm else symbol
-            if power > 1:
-                factor = ('(' + factor + ')' if logarithm else factor) + {2: '²', 3: '³'}.get(power, '^' + str(power))
-            parts.append(factor)
-        rendered.append(' · '.join(parts) or '1')
+    def render(bound):
+        rendered = []
+        for term in bound:
+            factors = Counter(term)
+            parts = []
+            for (name, logarithm), power in sorted(factors.items(), key=lambda item: (list(symbols).index(item[0][0]), item[0][1])):
+                symbol = symbols[name]
+                factor = 'log ' + symbol if logarithm else symbol
+                if power > 1:
+                    factor = ('(' + factor + ')' if logarithm else factor) + {2: '²', 3: '³'}.get(power, '^' + str(power))
+                parts.append(factor)
+            rendered.append(' · '.join(parts) or '1')
+        return 'O(' + ' + '.join(rendered) + ')'
     conditions = 'Assumes ordinary built-in sequences, positive integer loop bounds where used, and unit-cost scalar operations.'
     if analysis.resolved_callbacks:
         conditions += ' Callbacks leave the sizes of traversed collections and loop bounds unchanged.'
-    return {'bound': 'O(' + ' + '.join(rendered) + ')',
+    return {'bound': render(cost),
+            'work': [{'line': line, 'kind': kind, 'detail': detail, 'bound': render(bound)}
+                     for line, kind, detail, bound in sorted(analysis.work)],
+            'space': {'output': render(storage[0]), 'auxiliary': render(storage[1]),
+                      'conditions': 'Counts newly allocated output and peak working space separately. '
+                                    'Excludes input storage and assumes fixed-size scalar values. '
+                                    'Python list sorting can allocate temporary storage proportional to the list length.'}
+                     if storage else None,
             'inputs': {symbol: ('len(' + name + ')' if analysis.assumptions[name] == 'sequence'
                                else 'worst-case cost per call' if analysis.assumptions[name] == 'callback' else name)
                        for name, symbol in symbols.items()},

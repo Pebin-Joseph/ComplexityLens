@@ -285,6 +285,7 @@ function renderPrediction() {
       for (const assumption of symbolic.assumptions || []) panel.append(el('p', '', assumption));
       for (const [symbol, input] of Object.entries(symbolic.inputs)) panel.append(el('p', '', symbol + ' = ' + input));
       panel.append(el('p', '', symbolic.conditions));
+      panel.append(costBreakdown(symbolic));
     }
     appendReview(panel, state.preview.review);
     for (const step of (symbolic?.steps || evidence).slice(0, 8)) {
@@ -378,6 +379,7 @@ function renderPrediction() {
   reasoning.append(el('summary', '', heading.textContent), explanation);
   heading.remove();
   lead.after(reasoning);
+  if (result.symbolic && !structuralReview) lead.after(costBreakdown(result.symbolic));
   if (structuralReview) {
     const panel = el('div', 'estimate-explanation');
     appendReview(panel, result.review);
@@ -415,6 +417,40 @@ function autoModel(result) {
 
 function autoEstimate(result) {
   return {...autoModel(result), label: result.decision.label};
+}
+
+function costBreakdown(estimate) {
+  const panel = el('section', 'cost-breakdown');
+  const space = estimate.space;
+  if (space) {
+    const metrics = el('dl', 'space-metrics');
+    for (const [name, bound] of [['Output space', space.output], ['Auxiliary space', space.auxiliary]]) {
+      const metric = el('div');
+      metric.append(el('dt', '', name), el('dd', '', bound));
+      metrics.append(metric);
+    }
+    panel.append(metrics);
+  } else {
+    panel.append(el('p', 'muted', 'Space bound unavailable for this snippet.'));
+  }
+  const work = el('details', 'result-reasoning work-breakdown');
+  work.append(el('summary', '', 'Where the work happens'));
+  if (estimate.work?.length) {
+    const rows = el('ul', 'work-stages');
+    for (const stage of estimate.work) {
+      const row = el('li');
+      row.append(button('Line ' + stage.line, () => jumpToLine(stage.line), 'ghost line-link'),
+        el('span', '', stage.detail), el('strong', '', stage.kind + ' · ' + stage.bound));
+      rows.append(row);
+    }
+    work.open = true;
+    work.append(rows);
+  } else {
+    work.append(el('p', 'muted', 'The recognized work is constant under the stated assumptions.'));
+  }
+  if (space) work.append(el('p', 'muted', space.conditions));
+  panel.append(work);
+  return panel;
 }
 
 function explainEstimate(estimate, model) {
@@ -609,6 +645,15 @@ function markdown(report) {
     for (const [symbol, input] of Object.entries(estimate.inputs)) lines.push('- ' + symbol + ' = ' + input);
     for (const assumption of estimate.assumptions || []) lines.push('- ' + assumption);
     for (const step of estimate.steps) lines.push('- Line ' + step.line + '. ' + step.detail);
+    if (estimate.space) {
+      lines.push('', '## Space', '', '- Output space · ' + estimate.space.output,
+        '- Auxiliary space · ' + estimate.space.auxiliary, '', estimate.space.conditions);
+    }
+    if (estimate.work?.length) {
+      lines.push('', '## Where the work happens', '');
+      for (const stage of estimate.work) lines.push('- Line ' + stage.line + ' · ' + stage.detail +
+        ' · ' + stage.kind + ' ' + stage.bound);
+    }
   }
   lines.push('', '## AST evidence', '');
   for (const item of result.evidence) lines.push('- Line ' + item.line + ' — ' + item.title + '. ' + item.detail);

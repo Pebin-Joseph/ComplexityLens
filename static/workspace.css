@@ -191,3 +191,13 @@
 .assumption-fields input { width:100%; padding:5px 8px; border:1px solid #52627a; border-radius:5px; background:#10182a; color:#e4edff; }
 #input-assumptions summary { cursor:pointer; font-weight:650; }
 #input-assumptions p { margin:0; max-width:56ch; line-height:1.45; }
+.cost-breakdown { margin-block:8px; }
+.space-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:0; }
+.space-metrics > div { border:1px solid var(--rule); border-radius:8px; padding:7px 10px; }
+.space-metrics dt { color:var(--muted); font-size:11px; }
+.space-metrics dd { margin:3px 0 0; color:var(--violet-dark); font:650 13px var(--mono); overflow-wrap:anywhere; }
+.work-stages { list-style:none; margin:0; padding:0 9px 6px; }
+.work-stages li { display:grid; grid-template-columns:auto 1fr auto; align-items:center; gap:6px; padding-block:3px; font-size:11px; }
+.work-stages li + li { border-top:1px solid var(--rule); }
+.work-stages strong { color:var(--violet-dark); font:600 10px var(--mono); }
+.work-breakdown > p { margin:0 9px 8px; font-size:11px; }
