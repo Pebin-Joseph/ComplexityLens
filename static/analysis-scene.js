@@ -1,27 +1,165 @@
 'use strict';
 
-function buildAnalysisScene(lines, highlightLine, jumpToLine, code) {
-  const defaultInput = '7, 2, 5, 8, 3';
-  const stages = [
-    { name: 'Check pairs', line: lines.pairs },
-    { name: 'Grow the list', line: lines.growth },
-    { name: 'Sort the list', line: lines.sort }
-  ];
-  const make = (tag, css, text) => {
+const BINARY_SEARCH_EXAMPLE = [
+  'def binary_search(values, target):',
+  '    lo = 0',
+  '    hi = len(values) - 1',
+  '    while lo <= hi:',
+  '        mid = (lo + hi) // 2',
+  '        if values[mid] == target:',
+  '            return mid',
+  '        elif values[mid] < target:',
+  '            lo = mid + 1',
+  '        else:',
+  '            hi = mid - 1',
+  '    return -1'
+].join('\n');
+
+function buildBinaryScene(lines, highlightLine, jumpToLine, code) {
+  const {host, section, showLine, goToLine} = buildSceneShell('Binary search in 3D', code, highlightLine, jumpToLine);
+  const make = sceneElement;
+  const values = [2, 5, 8, 11, 14, 17, 20, 23];
+  const sample = make('form', 'scene-sample-form');
+  const label = make('label', 'scene-sample', 'Target');
+  const input = make('input', 'scene-sample-input');
+  input.type = 'number';
+  input.required = true;
+  input.min = '-999';
+  input.max = '999';
+  input.value = '20';
+  label.append(input);
+  const apply = make('button', 'button button-small', 'Apply');
+  apply.type = 'submit';
+  sample.append(label, apply, make('p', 'scene-sample', 'Sorted sample [' + values.join(', ') + ']'));
+  const transport = make('div', 'scene-transport');
+  const play = make('button', 'button button-small scene-play', 'Play');
+  const step = make('button', 'button button-small scene-step', 'Step');
+  play.type = step.type = 'button';
+  transport.append(play, step);
+  const timeline = make('label', 'scene-timeline');
+  const position = make('span', 'scene-timeline-label');
+  const scrub = make('input', 'scene-scrub');
+  scrub.type = 'range';
+  scrub.min = '0';
+  scrub.step = '1';
+  timeline.append(position, scrub);
+  const viewport = make('div', 'scene-viewport');
+  const board = make('div', 'scene-board binary-board');
+  const status = make('p', 'scene-status binary-status');
+  status.setAttribute('aria-live', 'polite');
+  const range = make('p', 'binary-range');
+  const sourceButton = make('button', 'button button-small scene-source');
+  sourceButton.type = 'button';
+  sourceButton.addEventListener('click', () => goToLine(frames[cursor].line));
+  viewport.append(board);
+  section.append(sample, transport, timeline, viewport, status, range, sourceButton);
+  enableSceneTilt(viewport, board);
+  let frames = [], cursor = 0, timer = null;
+  const tiles = values.map((value, index) => {
+    const tile = make('button', 'scene-tile binary-tile');
+    tile.type = 'button';
+    tile.append(make('small', 'scene-operation', '[' + index + ']'), make('strong', 'scene-value', value));
+    tile.addEventListener('pointerenter', () => showLine(lines.midpoint));
+    tile.addEventListener('pointerleave', () => showLine(frames[cursor].line));
+    tile.addEventListener('focus', () => showLine(lines.midpoint));
+    tile.addEventListener('blur', () => showLine(frames[cursor].line));
+    tile.addEventListener('click', () => goToLine(lines.midpoint));
+    tile.setAttribute('aria-label', 'Index ' + index + ', value ' + value);
+    board.append(tile);
+    return tile;
+  });
+
+  function pause() {
+    clearInterval(timer);
+    timer = null;
+    play.textContent = 'Play';
+  }
+
+  function seek(index) {
+    cursor = index;
+    const frame = frames[index];
+    scrub.value = String(index);
+    position.textContent = 'Timeline · ' + index + ' / ' + (frames.length - 1);
+    scrub.setAttribute('aria-valuetext', frame.message);
+    step.disabled = index === frames.length - 1;
+    status.textContent = frame.message;
+    range.textContent = frame.lo > frame.hi ? 'Search range is empty'
+      : 'Active indices ' + frame.lo + '–' + frame.hi + ' · ' + (frame.hi - frame.lo + 1) + ' candidates';
+    sourceButton.textContent = 'Go to line ' + frame.line;
+    tiles.forEach((tile, i) => {
+      tile.dataset.inRange = String(i >= frame.lo && i <= frame.hi);
+      tile.dataset.midpoint = String(i === frame.mid);
+      tile.dataset.found = String(frame.found && i === frame.mid || false);
+    });
+    showLine(frame.line);
+  }
+
+  function reset(target) {
+    pause();
+    let lo = 0, hi = values.length - 1;
+    frames = [{lo, hi, line: lines.start, message: 'Start with the full range'}];
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const value = values[mid];
+      frames.push({lo, hi, mid, line: lines.midpoint, message: 'Compare ' + value + ' with ' + target});
+      if (value === target) {
+        frames.push({lo: mid, hi: mid, mid, found: true, line: lines.found, message: 'Found ' + target + ' at index ' + mid});
+        break;
+      }
+      const goRight = value < target;
+      if (goRight) lo = mid + 1;
+      else hi = mid - 1;
+      frames.push({lo, hi, line: goRight ? lines.right : lines.left,
+        message: goRight ? 'Discard the midpoint and everything to its left'
+          : 'Discard the midpoint and everything to its right'});
+    }
+    if (lo > hi) frames.push({lo, hi, line: lines.missing, message: target + ' is not in the list'});
+    scrub.max = String(frames.length - 1);
+    seek(0);
+  }
+
+  function advance() {
+    if (cursor < frames.length - 1) seek(cursor + 1);
+    if (cursor === frames.length - 1) pause();
+  }
+
+  play.addEventListener('click', () => {
+    if (timer !== null) { pause(); return; }
+    if (cursor === frames.length - 1) seek(0);
+    play.textContent = 'Pause';
+    timer = setInterval(() => {
+      if (section.isConnected && section.getClientRects().length) advance();
+      else pause();
+    }, 620);
+  });
+  step.addEventListener('click', () => { pause(); advance(); });
+  scrub.addEventListener('input', () => { pause(); seek(Number(scrub.value)); });
+  sample.addEventListener('submit', event => {
+    event.preventDefault();
+    if (input.checkValidity()) reset(input.valueAsNumber);
+  });
+  reset(Number(input.value));
+  return host;
+}
+
+function sceneElement(tag, css, text) {
     const element = document.createElement(tag);
     element.className = css;
     element.textContent = text ?? '';
     return element;
-  };
+}
+
+function buildSceneShell(title, code, highlightLine, jumpToLine) {
+  const make = sceneElement;
   const host = make('div', 'scene-host');
   const section = make('section', 'analysis-scene');
   const header = make('div', 'scene-header');
-  const heading = make('h4', 'scene-heading', 'Pair analysis in 3D');
+  const heading = make('h4', 'scene-heading', title);
   const expand = make('button', 'button button-small scene-expand', 'Split view');
   expand.type = 'button';
   header.append(heading, expand);
   const dialog = make('dialog', 'scene-dialog');
-  dialog.setAttribute('aria-label', 'Pair walkthrough and source code');
+  dialog.setAttribute('aria-label', title + ' and source code');
   const split = make('div', 'scene-split');
   const sourcePanel = make('section', 'scene-code-panel');
   const sourceHeader = make('div', 'scene-header');
@@ -48,16 +186,72 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine, code) {
     split.append(section);
     expand.hidden = true;
     dialog.showModal();
-    showLine(currentLine());
+    showLine(activeLine);
     close.focus();
   });
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     host.prepend(section);
     expand.hidden = false;
-    showLine(currentLine());
+    showLine(activeLine);
     if (host.isConnected) expand.focus();
   });
+  let highlightedRow;
+  let activeLine;
+  function showLine(line) {
+    activeLine = line;
+    highlightLine(line);
+    highlightedRow?.classList.remove('active-scene-code');
+    highlightedRow?.removeAttribute('aria-current');
+    highlightedRow = codeRows[line - 1];
+    if (!highlightedRow) return;
+    highlightedRow.classList.add('active-scene-code');
+    highlightedRow.setAttribute('aria-current', 'true');
+    if (dialog.open) {
+      const y = highlightedRow.getBoundingClientRect().top - codePane.getBoundingClientRect().top;
+      if (y < 0 || y + highlightedRow.offsetHeight > codePane.clientHeight) {
+        codePane.scrollTop += y - codePane.clientHeight / 2;
+      }
+    }
+  }
+
+  function goToLine(line) {
+    if (dialog.open) {
+      codePane.focus({ preventScroll: true });
+      showLine(line);
+    } else jumpToLine(line);
+  }
+
+  section.append(header);
+  return {host, section, showLine, goToLine};
+}
+
+function enableSceneTilt(viewport, board) {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  viewport.addEventListener('pointermove', event => {
+    if (reduced.matches || event.pointerType === 'touch') return;
+    const rect = viewport.getBoundingClientRect();
+    const clamp = value => Math.max(0, Math.min(1, value));
+    const x = clamp((event.clientX - rect.left) / rect.width);
+    const y = clamp((event.clientY - rect.top) / rect.height);
+    board.style.setProperty('--scene-x', (14 - y * 12) + 'deg');
+    board.style.setProperty('--scene-y', ((x - .5) * 18) + 'deg');
+  });
+  viewport.addEventListener('pointerleave', () => {
+    board.style.removeProperty('--scene-x');
+    board.style.removeProperty('--scene-y');
+  });
+}
+
+function buildAnalysisScene(lines, highlightLine, jumpToLine, code) {
+  const defaultInput = '7, 2, 5, 8, 3';
+  const stages = [
+    { name: 'Check pairs', line: lines.pairs },
+    { name: 'Grow the list', line: lines.growth },
+    { name: 'Sort the list', line: lines.sort }
+  ];
+  const {host, section, showLine, goToLine} = buildSceneShell('Pair analysis in 3D', code, highlightLine, jumpToLine);
+  const make = sceneElement;
   const sample = make('form', 'scene-sample-form');
   const label = make('label', 'scene-sample', 'Sample input');
   const input = make('input', 'scene-sample-input');
@@ -93,7 +287,7 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine, code) {
   tray.setAttribute('aria-label', 'Result tray');
   count.setAttribute('aria-live', 'polite');
   viewport.append(board);
-  section.append(header, sample, controls, transport, scrubLabel, viewport, status, tray);
+  section.append(sample, controls, transport, scrubLabel, viewport, status, tray);
   let active = 0;
   let cursor = 0;
   let timer = null;
@@ -149,30 +343,6 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine, code) {
   function currentLine() {
     if (active !== 1) return stages[active].line;
     return kept.includes(pairs[cursor - 1]) ? lines.growth : lines.filter;
-  }
-
-  let highlightedRow;
-  function showLine(line) {
-    highlightLine(line);
-    highlightedRow?.classList.remove('active-scene-code');
-    highlightedRow?.removeAttribute('aria-current');
-    highlightedRow = codeRows[line - 1];
-    if (!highlightedRow) return;
-    highlightedRow.classList.add('active-scene-code');
-    highlightedRow.setAttribute('aria-current', 'true');
-    if (dialog.open) {
-      const y = highlightedRow.getBoundingClientRect().top - codePane.getBoundingClientRect().top;
-      if (y < 0 || y + highlightedRow.offsetHeight > codePane.clientHeight) {
-        codePane.scrollTop += y - codePane.clientHeight / 2;
-      }
-    }
-  }
-
-  function goToLine(line) {
-    if (dialog.open) {
-      codePane.focus({ preventScroll: true });
-      showLine(line);
-    } else jumpToLine(line);
   }
 
   function seek(position) {
@@ -269,20 +439,7 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine, code) {
     });
   }
 
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  viewport.addEventListener('pointermove', event => {
-    if (reduced.matches || event.pointerType === 'touch') return;
-    const rect = viewport.getBoundingClientRect();
-    const clamp = value => Math.max(0, Math.min(1, value));
-    const x = clamp((event.clientX - rect.left) / rect.width);
-    const y = clamp((event.clientY - rect.top) / rect.height);
-    board.style.setProperty('--scene-x', (14 - y * 12) + 'deg');
-    board.style.setProperty('--scene-y', ((x - .5) * 18) + 'deg');
-  });
-  viewport.addEventListener('pointerleave', () => {
-    board.style.removeProperty('--scene-x');
-    board.style.removeProperty('--scene-y');
-  });
+  enableSceneTilt(viewport, board);
   reset(defaultInput.split(',').map(Number));
   return host;
 }

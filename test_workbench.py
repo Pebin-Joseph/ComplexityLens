@@ -17,6 +17,28 @@ def analyze_structure(code):
 
 
 class WorkbenchTest(unittest.TestCase):
+    def test_binary_search_walkthrough_matches_source_and_bound(self):
+        source = """def search(a, key):
+    left = 0
+    right = len(a) - 1
+    while left <= right:
+        center = (left + right) // 2
+        if a[center] == key:
+            return center
+        elif a[center] < key:
+            left = center + 1
+        else:
+            right = center - 1
+    return -1
+"""
+        search = estimate(ast.parse(source))
+        self.assertEqual(search['bound'], 'O(log n)')
+        self.assertEqual(search['space']['auxiliary'], 'O(1)')
+        self.assertEqual(search['binary_scene'], dict(start=2, loop=4, midpoint=5, found=7,
+                                                      right=9, left=11, missing=12))
+        self.assertEqual(estimate(ast.parse(source), {'fixed_lengths': {'a': 8}})['bound'], 'O(1)')
+        self.assertIsNone(estimate(ast.parse(source.replace('left = center + 1', 'left = center'))))
+
     def test_input_assumptions_in_quick_check_and_full_analysis(self):
         lab = Lab(Path(__file__).parent / 'models')
         source = 'def f(items, visit):\n    for item in items:\n        visit(item)'

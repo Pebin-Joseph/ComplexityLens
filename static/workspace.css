@@ -227,6 +227,13 @@
 .scene-code-line { display:flex; gap:12px; min-width:max-content; padding:3px 8px; font:12px/1.55 var(--mono); }
 .scene-code-number { display:inline-block; width:2.5ch; text-align:right; color:#a0b5c7; }
 .scene-code-line.active-scene-code { background:#24555c; box-shadow:inset 2px 0 #80f4ce; }
+.binary-board { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; height:auto; }
+.binary-board .binary-tile { position:relative; inset:auto; width:auto; transform:translateZ(3px); }
+.binary-tile[data-in-range=false] { opacity:.34; transform:translateZ(-20px); }
+.binary-tile[data-midpoint=true] { outline:2px solid var(--scene-accent); outline-offset:-2px; transform:translateZ(15px); }
+.binary-tile[data-found=true] { background:#17433f; border-color:#60b5a5; }
+.binary-range { font:600 11px var(--mono); color:var(--scene-accent); }
+#binary-walkthrough { margin-top:10px; }
 @media(max-width:640px) {
   .scene-split { grid-template-columns:minmax(0,1fr); }
   .scene-code { max-height:27vh; }

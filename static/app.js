@@ -286,7 +286,7 @@ function renderPrediction() {
       for (const [symbol, input] of Object.entries(symbolic.inputs)) panel.append(el('p', '', symbol + ' = ' + input));
       panel.append(el('p', '', symbolic.conditions));
       panel.append(costBreakdown(symbolic));
-      if (symbolic.pair_scene) panel.append(buildAnalysisScene(symbolic.pair_scene, highlightSceneLine, jumpToLine, source.value));
+      appendWalkthrough(panel, symbolic, source.value);
     }
     appendReview(panel, state.preview.review);
     for (const step of (symbolic?.steps || evidence).slice(0, 8)) {
@@ -381,9 +381,7 @@ function renderPrediction() {
   heading.remove();
   lead.after(reasoning);
   if (result.symbolic && !structuralReview) lead.after(costBreakdown(result.symbolic));
-  if (result.symbolic?.pair_scene && !structuralReview) {
-    lead.after(buildAnalysisScene(result.symbolic.pair_scene, highlightSceneLine, jumpToLine, report.code));
-  }
+  if (result.symbolic && !structuralReview) appendWalkthrough(lead, result.symbolic, report.code, true);
   if (structuralReview) {
     const panel = el('div', 'estimate-explanation');
     appendReview(panel, result.review);
@@ -421,6 +419,16 @@ function autoModel(result) {
 
 function autoEstimate(result) {
   return {...autoModel(result), label: result.decision.label};
+}
+
+function appendWalkthrough(anchor, estimate, code, after = false) {
+  const scene = estimate.pair_scene
+    ? buildAnalysisScene(estimate.pair_scene, highlightSceneLine, jumpToLine, code)
+    : estimate.binary_scene ? buildBinaryScene(estimate.binary_scene, highlightSceneLine, jumpToLine, code) : null;
+  if (scene) {
+    if (after) anchor.after(scene);
+    else anchor.append(scene);
+  }
 }
 
 function highlightSceneLine(line) {
@@ -1201,12 +1209,19 @@ for (const id of ['fixed-lengths', 'callback-costs']) $(id).addEventListener('in
 const commandMenu = $('command-menu');
 const commandSearch = $('command-search');
 const commands = [
+  ['Open binary search walkthrough', '', () => $('binary-walkthrough').click()],
   ['Analyze current code', 'Ctrl Enter', () => { location.hash = 'analyzer'; analyze(); }],
   ['Open Python file', 'Ctrl O', () => $('file').click()],
   ['Save Python file', 'Ctrl S', () => $('save-source').click()],
   ['New Python draft', '', () => { location.hash = 'analyzer'; $('clear-source').click(); }],
   ...Object.entries(ROUTES).map(([id, label]) => ['Go to ' + label, '', () => { location.hash = id; }])
 ];
+$('binary-walkthrough').addEventListener('click', () => {
+  replaceSource(BINARY_SEARCH_EXAMPLE, 'binary_search.py');
+  state.mode = 'auto';
+  location.hash = 'analyzer';
+  analyze('preview');
+});
 function renderCommands() {
   const query = commandSearch.value.trim().toLowerCase();
   const results = commands.filter(([label]) => label.toLowerCase().includes(query));

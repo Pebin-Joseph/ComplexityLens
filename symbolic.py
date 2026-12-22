@@ -4,6 +4,7 @@ import ast
 from collections import Counter
 
 from structure import call_name, integer
+from binary_search import binary_search_bound
 
 
 class Unsupported(Exception):
@@ -417,6 +418,9 @@ def estimate(tree: ast.Module, assumptions=None) -> dict | None:
     body = [node for node in tree.body if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Constant)]
     if len(body) != 1 or not isinstance(body[0], ast.FunctionDef):
         return None
+    search = binary_search_bound(body[0], assumptions or {})
+    if search:
+        return search
     try:
         analysis = Bound(body[0], assumptions or {})
         cost = analysis.sequence(analysis.body)
