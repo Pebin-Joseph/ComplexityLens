@@ -1175,14 +1175,71 @@ const CURVES = [
 ];
 const selectedCurves = new Set([1, 2, 3, 4]);
 
+function setupAnalysisTooltips() {
+  const tip = el('div', 'analysis-tooltip');
+  tip.id = 'analysis-tooltip';
+  tip.setAttribute('role', 'tooltip');
+  tip.hidden = true;
+  document.body.append(tip);
+  let current, timer;
+  function hide() {
+    clearTimeout(timer);
+    current?.removeAttribute('aria-describedby');
+    current = null;
+    tip.hidden = true;
+  }
+  function show(control) {
+    hide();
+    current = control;
+    tip.textContent = control.dataset.tooltip;
+    tip.hidden = false;
+    control.setAttribute('aria-describedby', tip.id);
+    const bounds = control.getBoundingClientRect();
+    const x = Math.min(Math.max(8, bounds.left), innerWidth - tip.offsetWidth - 8);
+    const below = bounds.bottom + 6;
+    const y = below + tip.offsetHeight <= innerHeight - 8 ? below : bounds.top - tip.offsetHeight - 6;
+    tip.style.left = x + 'px';
+    tip.style.top = Math.max(8, y) + 'px';
+  }
+  for (const control of document.querySelectorAll('[data-tooltip]')) {
+    control.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return;
+      clearTimeout(timer);
+      timer = setTimeout(() => show(control), 350);
+    });
+    control.addEventListener('pointerleave', () => {
+      clearTimeout(timer);
+      if (current === control && !control.matches(':focus-visible')) timer = setTimeout(hide, 180);
+    });
+    control.addEventListener('focus', () => {
+      if (control.matches(':focus-visible')) show(control);
+    });
+    control.addEventListener('blur', hide);
+    control.addEventListener('click', hide);
+  }
+  tip.addEventListener('pointerenter', () => clearTimeout(timer));
+  tip.addEventListener('pointerleave', () => {
+    if (!current?.matches(':focus-visible')) hide();
+  });
+  window.addEventListener('scroll', hide, {passive:true});
+  window.addEventListener('resize', hide);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') hide();
+  });
+}
+setupAnalysisTooltips();
 function table(headers, rows, className = '') {
   const wrap = el('div', 'table-wrap ' + className);
   const tbl = el('table');
   const head = el('thead');
   const heading = el('tr');
-  headers.forEach(label => {
+  const number = /^[-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:e[-+]?\d+)?%?$/i;
+  const numericColumns = headers.map((label, index) => index > 0 &&
+    (label === 'Operation count' || (rows.length > 0 && rows.every(row => number.test(row[index])))));
+  headers.forEach((label, index) => {
     const cell = el('th', '', label);
     cell.scope = 'col';
+    if (numericColumns[index]) cell.classList.add('numeric-cell');
     heading.append(cell);
   });
   head.append(heading);
@@ -1192,6 +1249,7 @@ function table(headers, rows, className = '') {
     values.forEach((value, index) => {
       const cell = el(index === 0 ? 'th' : 'td', '', value);
       if (index === 0) cell.scope = 'row';
+      if (numericColumns[index]) cell.classList.add('numeric-cell');
       row.append(cell);
     });
     body.append(row);

@@ -58,7 +58,7 @@
           <div class="workspace-grid">
             <article class="editor card" aria-labelledby="editor-title">
               <div class="editor-head"><div class="file-label"><span class="file-symbol" aria-hidden="true">Py</span><h3 id="editor-title">membership.py</h3></div><div class="editor-actions"><button type="button" id="save-source" class="ghost dark-ghost" title="Save Python file (Ctrl+S)"><span class="ui-icon" aria-hidden="true">&#xE74E;</span> Save</button><button type="button" id="clear-source" class="ghost dark-ghost">New</button></div></div>
-              <div class="run-bar"><button type="button" class="button primary" id="analyze" title="Analyze with model · Ctrl+Enter"><span aria-hidden="true">▷</span> Analyze code</button><button type="button" class="button" id="quick-check" title="Check static bounds without loading CodeBERT">Quick check</button><span class="run-note" id="run-note">Runs locally</span></div>
+              <div class="run-bar"><button type="button" class="button primary" id="analyze" data-tooltip="Analyze with model · Ctrl+Enter"><span aria-hidden="true">▷</span> Analyze code</button><button type="button" class="button" id="quick-check" data-tooltip="Check static bounds without loading CodeBERT">Quick check</button><span class="run-note" id="run-note">Runs locally</span></div>
               <div id="code-shell" class="code-shell">
                 <div class="line-numbers" id="line-numbers" aria-hidden="true"></div>
                 <div class="code-input"><pre id="highlight" aria-hidden="true"></pre><textarea id="source" aria-label="Python source code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
