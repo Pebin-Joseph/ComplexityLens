@@ -1601,7 +1601,13 @@ function renderEvaluation() {
   const exclusions = Object.entries(card.exclusions).filter(([, number]) => number).map(([key, number]) => count(number) + ' ' + names[key]);
   provenance.append(el('p', '', 'Exclusions: ' + exclusions.join(' · ')), exportButton);
   data.append(provenance);
-  target.replaceChildren(stats, comparison, overall, matrix, classes, data);
+  const metrics = el('section', 'lab-group');
+  metrics.append(el('h2', '', 'Detailed evaluation'), overall, matrix, classes);
+  const studies = el('section', 'lab-group');
+  studies.append(el('h2', '', 'Additional studies'));
+  const methodology = el('section', 'lab-group');
+  methodology.append(el('h2', '', 'Dataset and methodology'), stats, data);
+  target.replaceChildren(comparison, metrics, studies, methodology);
   if (card.linearithmic) {
     const study = card.linearithmic;
     const section = el('section', 'card guide-copy');
@@ -1617,7 +1623,7 @@ function renderEvaluation() {
         table(['Problem','Expected','Previous Auto','Adjusted Auto'], card.unseen_contests.map(row =>
           [row.problem, row.expected, row.before, row.after])));
     }
-    target.prepend(section);
+    studies.append(section);
   }
   if (card.classroom_audit) {
     const audit = card.classroom_audit;
@@ -1633,7 +1639,7 @@ function renderEvaluation() {
       section.append(details);
     }
     section.append(el('p', '', 'On the contest test split, Auto used the classroom model on ' + audit.contest.routed + ' of ' + audit.contest.total + ' rows. Overall Auto accuracy was ' + percent(audit.contest.after.accuracy, 2) + '.'));
-    target.prepend(section);
+    studies.append(section);
     if (audit.contest.common_errors) {
       const contest = audit.contest;
       const errors = el('section', 'card guide-copy');
@@ -1641,7 +1647,7 @@ function renderEvaluation() {
         el('p', '', 'Accuracy on ' + contest.total + ' reused test submissions · ' + percent(contest.before.accuracy, 2) + ' hybrid → ' + percent(contest.after.accuracy, 2) + ' Auto.'),
         table(['Actual class','Predicted class','Hybrid errors','Auto errors'], contest.common_errors.map(e =>
           [e.actual,e.predicted,e.before,e.after])));
-      section.before(errors);
+      studies.append(errors);
     }
   }
   if (card.token_ast) {
@@ -1651,7 +1657,7 @@ function renderEvaluation() {
       ' token sequences with 45 structural features. Validation selected regularization ' + t.penalty + '.'),
       table(['Split', 'Macro-F1'], [['Validation', percent(t.validation_f1, 2)], ['Test', percent(t.test.macro_f1, 2)]]),
       el('p', '', 'Test accuracy ' + percent(t.test.accuracy, 2) + '. The split has been used in earlier experiments.'));
-    stats.after(section);
+    studies.append(section);
   }
   if (card.ensemble) {
     const ensemble = card.ensemble;
@@ -1680,8 +1686,9 @@ function renderEvaluation() {
     select.addEventListener('change', draw);
     draw();
     block.append(select, outcome);
-    stats.after(block);
+    studies.append(block);
   }
+  if (studies.childElementCount === 1) studies.remove();
 }
 
 async function loadEvaluation() {
@@ -2001,23 +2008,30 @@ async function comparePair() {
     const guided = pair && codes[0] === pair.a && codes[1] === pair.b;
     panel.replaceChildren(el('h3', '', guided ? (guess === pair.answer ? 'Prediction matched' : 'Prediction differed') : 'Custom comparison'),
       el('p', '', guided ? pair.answer + '. ' + pair.reason : 'Your prediction was “' + guess + '”. Review the two bounds with their input definitions and assumptions.'));
-    panel.append(el('h3', '', 'Code changes'), codeDiff(...codes));
+    const highlights = el('section', 'pair-highlights');
     const describe = result => result.symbolic ? result.symbolic.bound + ' ' + Object.entries(result.symbolic.inputs).map(([key, value]) => key + ' = ' + value).join(', ') : 'Outside supported patterns';
-    panel.append(table(['Static analysis', 'Original', 'Variant'], [['Upper bound', describe(a), describe(b)]]));
-    if (a.symbolic || b.symbolic) panel.append(el('p', '', (a.symbolic || b.symbolic).conditions));
+    highlights.append(table(['Result', 'Original', 'Variant'], [
+      ['Static upper bound', describe(a), describe(b)],
+      ['Auto classification', autoEstimate(a).label, autoEstimate(b).label]
+    ]));
+    const conditions = [...new Set([a.symbolic?.conditions, b.symbolic?.conditions].filter(Boolean))];
+    for (const condition of conditions) highlights.append(el('p', '', condition));
+    panel.append(highlights);
+    const details = el('section', 'lab-group pair-details');
+    details.append(el('h3', '', 'Comparison details'),
+      el('h4', '', 'Code changes'), codeDiff(...codes));
     const rows = Object.entries(MODES).map(([key, name]) => {
       const left = a.models[key], right = b.models[key];
       const shift = left.probabilities.reduce((sum, p, i) => sum + Math.abs(p - right.probabilities[i]), 0) / 2;
       return [name, left.label, right.label, percent(shift, 2)];
     });
-    panel.append(el('h3', '', 'Model sensitivity'), table(['Branch', 'Original class', 'Variant class', 'Score shift'], rows),
+    details.append(el('h4', '', 'Model sensitivity'), table(['Branch', 'Original class', 'Variant class', 'Score shift'], rows),
       el('p', '', 'Score shift is total variation distance across the seven class scores. Zero means identical distributions. A branch can change its scores while keeping the same top class.'));
-    if (a.token_ast && b.token_ast) panel.append(el('p', '', 'Token + AST classification · ' + a.token_ast + ' → ' + b.token_ast));
-    panel.append(el('p', '', 'Auto classification · ' + autoEstimate(a).label + ' → ' + autoEstimate(b).label));
+    if (a.token_ast && b.token_ast) details.append(el('p', '', 'Token + AST classification · ' + a.token_ast + ' → ' + b.token_ast));
     const changes = Object.keys(a.features).filter(key => a.features[key] !== b.features[key]);
-    panel.append(el('h3', '', 'Structural changes'));
-    panel.append(changes.length ? table(['AST feature', 'Original', 'Variant'], changes.map(key => [key, a.features[key], b.features[key]])) : el('p', '', 'All 45 AST features matched.'));
-    panel.append(button('Download experiment', () => download('complexitylens-experiment.json', JSON.stringify({ original: {source: codes[0], analysis: a}, variant: {source: codes[1], analysis: b}, prediction: guess, reference: guided ? pair.reason : null }, null, 2), 'application/json')));
+    details.append(el('h4', '', 'Structural changes'));
+    details.append(changes.length ? table(['AST feature', 'Original', 'Variant'], changes.map(key => [key, a.features[key], b.features[key]])) : el('p', '', 'All 45 AST features matched.'));
+    panel.append(details, button('Download experiment', () => download('complexitylens-experiment.json', JSON.stringify({ original: {source: codes[0], analysis: a}, variant: {source: codes[1], analysis: b}, prediction: guess, reference: guided ? pair.reason : null }, null, 2), 'application/json')));
   } catch (error) {
     if (revision === pairRevision) panel.replaceChildren(el('p', '', error.message));
   } finally {

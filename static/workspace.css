@@ -609,3 +609,11 @@
 .result-summary > * + * { margin-top:10px; }
 .result-scores { margin-top:16px; padding-top:12px; border-top:1px solid var(--rule); }
 .result-scores .model-control { margin-top:0; }
+
+.lab-group { display:grid; gap:var(--research-gap, 14px); min-width:0; }
+.lab-group > h2 { margin:5px 0 0; font-size:18px; font-weight:650; letter-spacing:-.018em; }
+.pair-highlights { margin-block:14px; }
+.pair-details { margin-block:20px; padding-top:16px; border-top:1px solid var(--rule); }
+.pair-details > :is(h3, h4, p, pre) { margin:0; }
+.pair-details h4 { font-size:14px; font-weight:650; }
+:root[data-theme=night] #page-experiments #pair-results .pair-details > h3 { margin:0; }
