@@ -243,11 +243,14 @@ function renderPrediction() {
     $('model-tag').textContent = 'STATIC CHECK';
     const { symbolic, evidence } = state.preview;
     const panel = el('div', 'estimate-explanation');
-    panel.append(el('h4', '', symbolic ? 'Conditional upper bound · ' + symbolic.bound : 'Static bound unavailable'));
-    if (symbolic) {
+    const needsReview = Boolean(state.preview.review?.length);
+    panel.append(el('h4', '', needsReview ? 'Review suggested'
+      : symbolic ? 'Conditional upper bound · ' + symbolic.bound : 'Static bound unavailable'));
+    if (symbolic && !needsReview) {
       for (const [symbol, input] of Object.entries(symbolic.inputs)) panel.append(el('p', '', symbol + ' = ' + input));
       panel.append(el('p', '', symbolic.conditions));
     }
+    appendReview(panel, state.preview.review);
     for (const step of (symbolic?.steps || evidence).slice(0, 8)) {
       const line = el('div', 'static-step');
       line.append(button('Line ' + step.line, () => jumpToLine(step.line), 'ghost line-link'),
@@ -268,14 +271,15 @@ function renderPrediction() {
   const result = report.result;
   const automatic = state.mode === 'auto';
   const adapted = automatic && result.classroom;
-  const model = automatic ? autoEstimate(result) : result.models[state.mode];
+  const model = automatic ? autoModel(result) : result.models[state.mode];
   const supportedEstimate = automatic && (result.symbolic || result.contest_evidence);
   const lowScore = model.score < .55 || model.gap < .15 || (automatic && result.ensemble?.review);
+  const structuralReview = Boolean(result.review?.length);
   if (automatic) $('model-tag').textContent = adapted ? 'CLASSROOM MODEL' : (model.route || 'Hybrid model').toUpperCase();
   const lead = el('div', 'score-hero');
   const title = el('div');
   title.append(el('div', 'big-o', model.label), el('div', 'score-name', model.name));
-  if (automatic && lowScore && !supportedEstimate) {
+  if (automatic && (structuralReview || (lowScore && !supportedEstimate))) {
     $('model-tag').textContent = 'REVIEW SUGGESTED';
     title.replaceChildren(el('div', 'big-o', 'Review suggested'),
       el('div', 'score-name', 'Model candidate · ' + model.label));
@@ -300,7 +304,7 @@ function renderPrediction() {
   const rows = el('div', 'probabilities');
   (adapted ? model.labels : result.labels).forEach((label, index) => rows.append(scoreBar(label, model.probabilities[index], model.index === index)));
   target.replaceChildren(lead, controls, rows);
-  if (automatic && result.contest_evidence) {
+  if (automatic && result.contest_evidence && !structuralReview) {
     const evidence = result.contest_evidence;
     title.replaceChildren(el('div', 'big-o', evidence.label), el('div', 'score-name', 'Static contest estimate'));
     stat.hidden = true;
@@ -319,19 +323,25 @@ function renderPrediction() {
       link('Explore accuracy and coverage →', '#models'));
     target.append(note);
   }
-  if (result.symbolic) {
+  if (result.symbolic && !structuralReview) {
     const staticReadout = el('div', 'static-readout');
     const text = el('div');
     text.append(el('span', '', 'Static upper bound'), el('small', '', 'Recognized patterns · see AST evidence'));
     staticReadout.append(text, el('strong', '', result.symbolic.bound));
     target.prepend(staticReadout);
   }
-  const explanation = explainEstimate(result.symbolic, automatic && result.contest_evidence ? result.contest : model);
+  const explanation = explainEstimate(structuralReview ? null : result.symbolic,
+    automatic && result.contest_evidence ? result.contest : model);
   const reasoning = el('details', 'result-reasoning');
   const heading = explanation.querySelector('h4');
   reasoning.append(el('summary', '', heading.textContent), explanation);
   heading.remove();
   lead.after(reasoning);
+  if (structuralReview) {
+    const panel = el('div', 'estimate-explanation');
+    appendReview(panel, result.review);
+    lead.after(panel);
+  }
   if (result.token_ast) target.append(el('p', 'score-reference', 'Token + AST model · ' + result.token_ast));
   if (report.sample) {
     const reference = el('p', 'score-reference');
@@ -349,9 +359,22 @@ function renderPrediction() {
   if (model.label === 'NP-hard*') target.append(el('p', 'score-warning', 'NP-hard* names a benchmark category. It does not prove hardness.'));
 }
 
-function autoEstimate(result) {
+function appendReview(panel, reasons) {
+  for (const issue of reasons || []) {
+    const row = el('div', 'static-step');
+    row.append(button('Line ' + issue.line, () => jumpToLine(issue.line), 'ghost line-link'), el('span', '', issue.detail));
+    panel.append(row);
+  }
+}
+
+function autoModel(result) {
   const model = result.classroom || result.contest || result.models.hybrid;
-  return result.contest_evidence ? {...model, label: result.contest_evidence.label} : model;
+  return result.contest_evidence && !result.review?.length ? {...model, label: result.contest_evidence.label} : model;
+}
+
+function autoEstimate(result) {
+  const model = autoModel(result);
+  return result.review?.length ? {...model, label: 'Review suggested'} : model;
 }
 
 function explainEstimate(estimate, model) {
@@ -555,6 +578,7 @@ function markdown(report) {
   lines.push('', '## AST features', '', '| Feature | Count |', '| --- | ---: |');
   Object.entries(result.features).forEach(([name, value]) => lines.push('| ' + name + ' | ' + value + ' |'));
   lines.push('', '## Interpretation', '', ...result.warnings.map(message => '- ' + message), '');
+  for (const issue of result.review || []) lines.push('- Line ' + issue.line + ' · ' + issue.detail);
   return lines.join('\n');
 }
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from app import InputError, Lab, function_outline, parse_source
+from analysis_review import review_reasons
 from structure import FEATURES, extract
 from symbolic import estimate
 
@@ -16,6 +17,24 @@ def analyze_structure(code):
 
 
 class WorkbenchTest(unittest.TestCase):
+    def test_review_reasons_for_unknown_callbacks_and_growing_iterables(self):
+        cases = {
+            'def f(items, transform):\n    apply = transform\n    return [apply(x) for x in items]': 'unknown_callback',
+            'def f(items, rank):\n    return sorted(items, key=rank)': 'unknown_callback',
+            'def f(items, accept):\n    return list(filter(accept, items))': 'unknown_callback',
+            'def f(queue):\n    pending = queue\n    for i, x in enumerate(pending):\n        if x > 0:\n            queue.extend([x-1])': 'iteration_mutation',
+            'def f(xs):\n    for x in iter(xs):\n        xs += [x]': 'iteration_mutation',
+            'def f(xs):\n    out=[]\n    for x in xs:\n        out.append(x)\n    return sorted(out)': None,
+            'def f(xs):\n    for x in xs[:]:\n        xs.append(x)': None,
+            'def f(items):\n    return sorted(items, key=lambda x: -x)': None,
+            'def f(fn, funcs):\n    return [fn() for fn in funcs]': None,
+            'def f(xs):\n    other=xs\n    xs=[]\n    for x in xs:\n        other.append(x)': None,
+        }
+        for source, expected in cases.items():
+            with self.subTest(source=source):
+                review = review_reasons(ast.parse(source))
+                self.assertEqual([item['kind'] for item in review], [expected] if expected else [])
+
     def test_fixed_length_applies_only_to_the_scanned_parameter(self):
         from contest_cost import routed_cost
 

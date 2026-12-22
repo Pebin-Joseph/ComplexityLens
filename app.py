@@ -18,6 +18,7 @@ from pathlib import Path
 from encoder import Encoder, MAX_TOKENS, REVISION, TokenLimit
 from structure import FEATURES, SCHEMA, extract
 from symbolic import estimate
+from analysis_review import review_reasons
 from contest_cost import routed_cost
 
 ROOT = Path(__file__).resolve().parent
@@ -145,7 +146,7 @@ class Lab:
         tree = parse_source(source)
         try:
             _, details = extract(tree)
-            return dict(details, symbolic=estimate(tree), lines=len(source.splitlines()))
+            return dict(details, symbolic=estimate(tree), review=review_reasons(tree), lines=len(source.splitlines()))
         except RecursionError as error:
             raise InputError('The syntax tree is too deeply nested. Analyze a smaller function.') from error
 
@@ -192,7 +193,7 @@ class Lab:
         top_class = (classroom or contest)['index']
         reason = routed_cost(tree, top_class, bool(classroom))
         override = dict(label=LABELS[reason[0]], reason=reason[1]) if reason else None
-        return dict(details, models=models, ensemble=consensus, token_ast=token_label, classroom=classroom, contest=contest, contest_evidence=override, labels=LABELS, warnings=WARNINGS, schema=SCHEMA, symbolic=estimate(tree),
+        return dict(details, models=models, ensemble=consensus, token_ast=token_label, classroom=classroom, contest=contest, contest_evidence=override, labels=LABELS, warnings=WARNINGS, schema=SCHEMA, symbolic=estimate(tree), review=review_reasons(tree),
                     tokens=len(token_ids[0]), token_limit=MAX_TOKENS, lines=len(source.splitlines()))
 
 

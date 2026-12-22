@@ -175,3 +175,9 @@ The follow-up compares Auto against 46bff2d on the same source for each row in m
 ABC124 B scans growing prefixes and takes O(n²). ABC192 B inspects enumerated characters and ABC113 B evaluates a constant-cost key across indices, both O(n) in the worst case. ABC132 C indexes sorted copies and takes O(n log n). These rules assume ordinary scalar elements and bounded-width arithmetic.
 
 All six additional checks and five further holdout kernels passed on both versions. The latter cover ABC141 B, ABC324 A, ABC088 A, ABC164 A and ABC142 B. This small sample establishes regression coverage. The earlier AtCoder suite retained 18/18, classroom retained 43/43 and grouped Codeforces retained 323/504.
+
+### Structural review follow-up
+
+Auto and Quick check now flag caller-supplied callbacks and list growth during iteration regardless of the model score. In a fresh probe, max(xs, key=key) received an O(n) candidate with a 98% model score. Auto now requests review because the cost depends on the function passed in. A loop mutating an alias of the sequence being enumerated also requests review. The new checks distinguish those cases from iterating over a slice, collecting into a separate list, and supplying a local scalar lambda as a key. The mutation warning describes possible growth without concluding that the loop runs forever.
+
+Quick check and Auto showed both review reasons in the Windows UI. All 43 classroom and 37 AtCoder regression cases kept their expected categories and none triggered the new checks. Dynamically selected callables, complex aliases and custom iterators still require manual analysis.
