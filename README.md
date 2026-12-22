@@ -6,7 +6,7 @@
 
 A local complexity workbench combining CodeBERT, Python syntax analysis, and interactive experiments.
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%20Setup-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/latest/download/ComplexityLens-Setup-x64.exe)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20v1.1.0-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v1.1.0/ComplexityLens-Setup-x64.exe)
 
 [Installation](#run-the-windows-app) · [Features](#features) · [How it works](#how-it-works) · [Model card](#model-card) · [Research and evaluation](EVALUATION.md)
 
@@ -17,6 +17,8 @@ Windows 10 / 11 x64 · Offline analysis · Python 3
 ![ComplexityLens Studio analyzer showing Python code, a complexity estimate, and static analysis](docs/images/analyzer.png)
 
 ## Features
+
+**Quick check** shows supported static bounds and source evidence without loading the neural model. **Analyze code** loads CodeBERT on its first use and reuses the model for later runs. Recent identical submissions reuse their full result during the current app session.
 
 - **Complexity analyzer** estimates worst-case time complexity with Auto routing and lets you compare the hybrid, CodeBERT and AST-only model scores.
 - **Explainable results** show a conditional static upper bound, assumptions, input dimensions and source-linked AST evidence. Expand the explanation to explore agreement or disagreement with the model.
@@ -34,7 +36,7 @@ Python source is encoded by a locally stored CodeBERT model and analyzed as a sy
 
 ## Run the Windows app
 
-Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/latest/download/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
+Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v1.1.0/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
 
 ### Portable build
 

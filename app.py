@@ -11,18 +11,13 @@ import time
 import textwrap
 import webbrowser
 from http import HTTPStatus
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import numpy as np
-
 from encoder import Encoder, MAX_TOKENS, REVISION, TokenLimit
-from heads import CLASSES, LABELS, MODES, NAMES, WIDTHS, model_inputs, score
 from structure import FEATURES, SCHEMA, extract
 from symbolic import estimate
-from token_model import TokenModel
-from classroom import ClassroomModel
-from contest_model import ContestModel
 from contest_cost import routed_cost
 
 ROOT = Path(__file__).resolve().parent
@@ -100,8 +95,11 @@ class Lab:
         self.classroom_model = None
         self.contest_model = None
         self.lock = threading.Lock()
+        self.cached_analysis = lru_cache(maxsize=8)(self.analyze_uncached)
 
     def metadata(self):
+        from heads import CLASSES, WIDTHS
+
         card_path = self.directory / 'evaluation.json'
         if not card_path.is_file():
             raise FileNotFoundError('The trained checkpoint and evaluation are missing.')
@@ -115,6 +113,11 @@ class Lab:
     def prepare(self):
         with self.lock:
             if self.encoder is None:
+                import numpy as np
+                from classroom import ClassroomModel
+                from contest_model import ContestModel
+                from token_model import TokenModel
+
                 ensemble_card = self.metadata().get('ensemble', {})
                 self.review_point = next((p for p in ensemble_card.get('operating_points', [])
                                           if p['target'] == ensemble_card['default_target']), None)
@@ -133,11 +136,28 @@ class Lab:
 
     def analyze(self, source):
         start = time.perf_counter()
+        if not isinstance(source, str):
+            raise InputError('Add a Python snippet to analyze.')
+        result = self.cached_analysis(source)
+        return dict(result, latency_ms=round((time.perf_counter() - start) * 1000, 1))
+
+    def preview(self, source):
+        tree = parse_source(source)
+        try:
+            _, details = extract(tree)
+            return dict(details, symbolic=estimate(tree), lines=len(source.splitlines()))
+        except RecursionError as error:
+            raise InputError('The syntax tree is too deeply nested. Analyze a smaller function.') from error
+
+    def analyze_uncached(self, source):
         tree = parse_source(source)
         try:
             ast_vector, details = extract(tree)
         except RecursionError as error:
             raise InputError('The syntax tree is too deeply nested. Analyze a smaller function.') from error
+        import numpy as np
+        from heads import LABELS, MODES, NAMES, model_inputs, score
+
         self.prepare()
         with self.lock:
             token_ids = self.encoder.tokens([source])
@@ -173,8 +193,7 @@ class Lab:
         reason = routed_cost(tree, top_class, bool(classroom))
         override = dict(label=LABELS[reason[0]], reason=reason[1]) if reason else None
         return dict(details, models=models, ensemble=consensus, token_ast=token_label, classroom=classroom, contest=contest, contest_evidence=override, labels=LABELS, warnings=WARNINGS, schema=SCHEMA, symbolic=estimate(tree),
-                    tokens=len(token_ids[0]), token_limit=MAX_TOKENS, lines=len(source.splitlines()),
-                    latency_ms=round((time.perf_counter() - start) * 1000, 1))
+                    tokens=len(token_ids[0]), token_limit=MAX_TOKENS, lines=len(source.splitlines()))
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -225,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.NOT_FOUND, {'error': 'Page not found.'})
 
     def do_POST(self):
-        if (not self.local_host() or self.path not in {'/api/analyze', '/api/outline', '/api/workspace'}
+        if (not self.local_host() or self.path not in {'/api/analyze', '/api/preview', '/api/outline', '/api/workspace'}
                 or not secrets.compare_digest(self.headers.get('X-Workbench-Key', ''), self.server.request_key)):
             self.send_json(HTTPStatus.FORBIDDEN, {'error': 'Reload the local workbench before submitting.'})
             return
@@ -245,6 +264,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise InputError('Expected a Python source field.')
             if self.path == '/api/outline':
                 result = function_outline(body.get('source'), body.get('line'))
+            elif self.path == '/api/preview':
+                result = self.server.lab.preview(body.get('source'))
             elif self.path == '/api/workspace':
                 workspace = getattr(self.server, 'workspace', None)
                 if workspace is None:

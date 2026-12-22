@@ -141,6 +141,7 @@ function replaceSource(code, name, sample = null, report = null) {
   state.name = name;
   state.sample = sample;
   state.report = report;
+  state.preview = null;
   $('sample-select').value = sample ? sample.id : '';
   $('editor-title').textContent = name;
   showError('');
@@ -160,6 +161,7 @@ function loadExample(example, run = true) {
 function setBusy(value) {
   state.busy = value;
   $('analyze').disabled = value;
+  $('quick-check').disabled = value;
   $('analyze').lastChild.textContent = value ? ' Analyzing…' : ' Analyze code';
   $('run-note').textContent = value ? 'Analyzing locally…'
     : state.report ? `${state.report.result.latency_ms} ms · locally` : 'Runs locally';
@@ -174,11 +176,12 @@ async function connect() {
   state.ready = status.ready;
   const indicator = $('local-state');
   indicator.classList.toggle('offline', !status.ready);
-  indicator.replaceChildren(el('i'), status.ready ? 'Local model ready' : 'Model setup needed');
+  indicator.replaceChildren(el('i'), status.ready ? 'Local analysis' : 'Model setup needed');
   return status;
 }
 
-async function analyze() {
+async function analyze(options) {
+  const preview = options === 'preview';
   if (state.busy) return;
   const submitted = { code: source.value, name: state.name, sample: state.sample };
   if (!submitted.code.trim()) {
@@ -188,11 +191,12 @@ async function analyze() {
   }
   showError('');
   state.report = null;
+  state.preview = null;
   renderReport();
   setBusy(true);
   try {
     if (!state.key) await connect();
-    const response = await fetch('/api/analyze', { method: 'POST',
+    const response = await fetch(preview ? '/api/preview' : '/api/analyze', { method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Workbench-Key': state.key },
       body: JSON.stringify({ source: submitted.code }) });
     const result = await response.json();
@@ -205,6 +209,10 @@ async function analyze() {
       return;
     }
     const report = { ...submitted, result, date: new Date().toISOString() };
+    if (preview) {
+      if (current) state.preview = result;
+      return;
+    }
     state.history = [report, ...state.history.filter(item => item.code !== report.code)].slice(0, 6);
     if (current) state.report = report;
     renderReport();
@@ -212,7 +220,7 @@ async function analyze() {
     showError('The local app could not complete the request. Check that its launch window is running.');
   } finally {
     setBusy(false);
-    if (!state.report && source.value !== submitted.code && state.sample) analyze();
+    if (!preview && !state.report && source.value !== submitted.code && state.sample) analyze();
   }
 }
 
@@ -231,6 +239,25 @@ function renderPrediction() {
   const target = $('prediction-body');
   const report = state.report;
   $('model-tag').textContent = (MODES[state.mode] || 'Auto').toUpperCase() + ' MODEL';
+  if (state.preview) {
+    $('model-tag').textContent = 'STATIC CHECK';
+    const { symbolic, evidence } = state.preview;
+    const panel = el('div', 'estimate-explanation');
+    panel.append(el('h4', '', symbolic ? 'Conditional upper bound · ' + symbolic.bound : 'Static bound unavailable'));
+    if (symbolic) {
+      for (const [symbol, input] of Object.entries(symbolic.inputs)) panel.append(el('p', '', symbol + ' = ' + input));
+      panel.append(el('p', '', symbolic.conditions));
+    }
+    for (const step of (symbolic?.steps || evidence).slice(0, 8)) {
+      const line = el('div', 'static-step');
+      line.append(button('Line ' + step.line, () => jumpToLine(step.line), 'ghost line-link'),
+        el('span', '', step.detail || step.label));
+      panel.append(line);
+    }
+    panel.append(button('Run full analysis', () => analyze()));
+    target.replaceChildren(panel);
+    return;
+  }
   if (!report) {
     const placeholder = el('div', 'result-placeholder');
     placeholder.append(el('span', '', '◈'), el('b', '', state.busy ? 'Analyzing Python' : 'Ready to analyze'),
@@ -985,6 +1012,10 @@ $('clear-source').addEventListener('click', () => { replaceSource('', 'scratch.p
 source.addEventListener('scroll', syncScroll);
 source.addEventListener('input', () => {
   state.line = 0;
+  if (state.preview) {
+    state.preview = null;
+    renderPrediction();
+  }
   if (state.sample && source.value !== state.sample.code) {
     state.sample = null;
     $('sample-select').value = '';
@@ -1022,6 +1053,7 @@ document.addEventListener('keydown', event => {
   }
 });
 $('analyze').addEventListener('click', analyze);
+$('quick-check').addEventListener('click', () => analyze('preview'));
 const commandMenu = $('command-menu');
 const commandSearch = $('command-search');
 const commands = [
@@ -1341,7 +1373,7 @@ connect().then(async status => {
     state.desktop = true;
     if (draftRevision !== initialDraftRevision && $('draft-status').textContent !== 'Draft restored') scheduleDraft();
   }
-  if (status.ready && state.page === 'analyzer' && !state.report && state.sample && !state.busy) analyze();
+  if (!status.desktop && status.ready && state.page === 'analyzer' && !state.report && state.sample && !state.busy) analyze();
 }).catch(() => {
   $('local-state').classList.add('offline');
   $('local-state').replaceChildren(el('i'), 'Local server unavailable');

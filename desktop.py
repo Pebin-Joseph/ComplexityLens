@@ -61,13 +61,6 @@ class Workspace:
             return {}
 
 
-def prepare_model(lab):
-    try:
-        lab.prepare()
-    except Exception:
-        logging.exception('Could not prepare the local model')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-dir', type=Path, help='Store settings and the editor draft in this folder.')
@@ -87,7 +80,6 @@ def main():
         configure_server(server, ROOT / 'models')
         server.workspace = Workspace(data / 'draft.json')
         threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.1}, daemon=True).start()
-        threading.Thread(target=prepare_model, args=(server.lab,), daemon=True).start()
         try:
             url = f'http://127.0.0.1:{server.server_port}/'
             webview.settings['ALLOW_DOWNLOADS'] = True

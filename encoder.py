@@ -1,11 +1,9 @@
 """Frozen, quantized CodeBERT with length-aware batching and mean pooling."""
 
+from __future__ import annotations
+
 import os
 from pathlib import Path
-
-import numpy as np
-import onnxruntime as ort
-from tokenizers import Tokenizer
 
 REVISION = 'a3bd68431310dbfdcf5dd0bae883cc6983415d81'
 MAX_TOKENS = 512
@@ -19,6 +17,9 @@ class TokenLimit(ValueError):
 
 class Encoder:
     def __init__(self, folder: Path, threads: int = 4):
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
         os.environ.setdefault('TOKENIZERS_PARALLELISM', 'false')
         self.tokenizer = Tokenizer.from_file(str(folder / 'tokenizer.json'))
         self.tokenizer.no_padding()
@@ -27,6 +28,7 @@ class Encoder:
         options = ort.SessionOptions()
         options.intra_op_num_threads = threads
         options.inter_op_num_threads = 1
+        options.add_session_config_entry('session.intra_op.allow_spinning', '0')
         options.log_severity_level = 3
         self.session = ort.InferenceSession(str(folder / 'encoder.onnx'), options, providers=['CPUExecutionProvider'])
         self.inputs = {entry.name: entry.type for entry in self.session.get_inputs()}
@@ -35,6 +37,7 @@ class Encoder:
         return [item.ids for item in self.tokenizer.encode_batch(sources)]
 
     def embed(self, token_ids: list[list[int]]) -> np.ndarray:
+        import numpy as np
         width = max(map(len, token_ids))
         if width > MAX_TOKENS:
             raise TokenLimit(width)
