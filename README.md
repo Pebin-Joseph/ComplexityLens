@@ -6,7 +6,7 @@
 
 A local complexity workbench combining CodeBERT, Python syntax analysis, and interactive experiments.
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%20v1.3.0-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v1.3.0/ComplexityLens-Setup-x64.exe)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20v2.0.0-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.0/ComplexityLens-Setup-x64.exe)
 
 [Installation](#run-the-windows-app) · [Features](#features) · [How it works](#how-it-works) · [Model card](#model-card) · [Research and evaluation](EVALUATION.md)
 
@@ -14,7 +14,20 @@ Windows 10 / 11 x64 · Offline analysis · Python 3
 
 </div>
 
-![ComplexityLens Studio analyzer showing Python code, a complexity estimate, and static analysis](docs/images/analyzer.png)
+![Windows analyzer showing Python code, the Complexity Core and the analysis animation](docs/images/analyzer.png)
+
+## Explore version 2.0
+
+**Analyze code** displays the estimate immediately after inference. Replay the animation to follow a sample of your Python tokens and syntax tree through a schematic neural network to the displayed result. Click the crystalline Core in the header to separate its faces.
+
+| Compare algorithms | Follow the analysis |
+| --- | --- |
+| ![Rotatable 3D growth curves for four algorithms](docs/images/universe.png) | ![Output and auxiliary space for the pair-sum example](docs/images/space.png) |
+| In **Growth explorer**, choose among seven algorithms, drag to rotate and scroll to zoom. Move the input slider from 4 to 128 to compare theoretical counts. Switch to 2D for a flat chart. | Scroll below a full analysis to explore time, space, costly operations and optimization suggestions. Select a source line to inspect it in the editor. |
+
+![Binary search walkthrough with synchronized code and rewind controls](docs/images/binary.png)
+
+Open **Example library → Open binary search walkthrough** to try a different target. In Split view, drag the timeline backward to inspect how each comparison changed the search interval.
 
 ## Features
 
@@ -41,9 +54,22 @@ Python source is encoded by a locally stored CodeBERT model and analyzed as a sy
 
 ## Run the Windows app
 
-Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v1.3.0/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
+Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.0/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
 
 ### Windows performance
+
+Three fresh-profile launches of the installed v2.0.0 setup on one Windows PC gave the following results. Startup runs from process launch to the editor connecting to its local backend. Memory sums private bytes across ComplexityLens and its WebView2 processes, sampled four seconds after each milestone.
+
+| Installed v2.0.0 | Median | Range |
+| --- | ---: | ---: |
+| Editor ready | 3.42 s | 3.34–3.65 s |
+| Idle memory | 275.4 MiB | 275.1–275.5 MiB |
+| First full analysis of the default example | 1.68 s | 1.25–1.70 s |
+| Memory after analysis | 717.6 MiB | 715.8–717.7 MiB |
+
+With all seven curves selected, a 2.5-second scripted rotation averaged 60 animation callbacks per second in WebView2. The chart recorded zero redraws during a 750 ms idle sample after settling. Frame timing varies with hardware and display refresh rate.
+
+### Earlier Windows measurements
 
 These are medians of three alternating launches per release on the same Windows 11 Home x64 PC (build 26300, Intel Core i5-1035G1). Each launch used a fresh app profile. Startup was measured from process launch until the editor connected to the local backend. Memory is private memory summed across the app and its WebView2 child processes.
 

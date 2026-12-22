@@ -170,7 +170,7 @@ function setBusy(value) {
   $('analyze').lastChild.textContent = value ? ' Analyzing…' : ' Analyze code';
   $('run-note').textContent = value ? 'Analyzing locally…'
     : state.report ? `${state.report.result.latency_ms} ms · locally` : 'Runs locally';
-  renderPrediction(!value && Boolean(state.report));
+  renderReport(!value && Boolean(state.report));
 }
 
 async function connect() {
@@ -225,7 +225,6 @@ async function analyze(options) {
   showError('');
   state.report = null;
   state.preview = null;
-  renderReport();
   setBusy(true);
   try {
     if (!state.key) await connect();
@@ -250,7 +249,6 @@ async function analyze(options) {
     state.history = [report, ...state.history.filter(item => item.code !== report.code ||
       JSON.stringify(item.result.input_assumptions || {}) !== JSON.stringify(result.input_assumptions || {}))].slice(0, 6);
     if (current) state.report = report;
-    renderReport();
   } catch (error) {
     showError('The local app could not complete the request. Check that its launch window is running.');
   } finally {
@@ -310,6 +308,14 @@ function analysisFilm(trace, prediction, autoplay) {
   let frame, started, layout;
   function draw(time) {
     if (!panel.isConnected || !canvas.offsetWidth) return;
+    // Hold still frames without repainting the canvas until the next transition.
+    const elapsedStage = time - started;
+    const hold = elapsedStage % 800 < 425 && elapsedStage < 2400;
+    if (hold && !reduced.matches && layout && Math.round(layout.width) === canvas.offsetWidth &&
+        stage.textContent === captions[Math.floor(elapsedStage/800)]) {
+      frame = requestAnimationFrame(draw);
+      return;
+    }
     if (!layout || Math.round(layout.width) !== canvas.offsetWidth) layout = canvasContext(canvas);
     if (!layout) return;
     const {ctx, width, height} = layout;
@@ -902,7 +908,7 @@ function createResultsTour() {
 }
 const renderTour = createResultsTour();
 
-function renderReport() {
+function renderReport(autoplay = false) {
   const snapshot = state.report;
   renderTour(snapshot?.result);
   $('copy-report').disabled = !snapshot;
@@ -910,7 +916,7 @@ function renderReport() {
   $('details-summary').textContent = snapshot
     ? snapshot.result.tokens + ' / 512 tokens · ' + snapshot.result.latency_ms + ' ms · Evidence ' + snapshot.result.evidence.length + ' · Rules ' + snapshot.result.findings.length
     : 'Inspect evidence and compare the three model branches.';
-  renderPrediction();
+  renderPrediction(autoplay);
   renderDetails();
   renderHistory();
 }
@@ -1005,10 +1011,12 @@ function canvasContext(canvas) {
   const { width, height } = canvas.getBoundingClientRect();
   if (width <= 0 || height <= 0) return null;
   const ratio = Math.min(devicePixelRatio || 1, 2);
-  canvas.width = Math.round(width * ratio);
-  canvas.height = Math.round(height * ratio);
+  const pixels = Math.round(width * ratio);
+  const rows = Math.round(height * ratio);
+  if (canvas.width !== pixels) canvas.width = pixels;
+  if (canvas.height !== rows) canvas.height = rows;
   const ctx = canvas.getContext('2d');
-  ctx.scale(ratio, ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   return { ctx, width, height };
 }
 
@@ -1143,10 +1151,10 @@ function createCore() {
       ' · Click to toggle exploded view';
     wake();
   }
-  return {resize, update};
+  return {update};
 }
 const core = createCore();
-function drawHero() { core.resize(); }
+
 
 const CURVES = [
   { label: 'O(1)', name: 'Array access', light: '#e2e8f7', color: '#756491', f: () => 1 },
@@ -1339,30 +1347,43 @@ function createUniverse() {
 }
 const drawUniverse = createUniverse();
 
+const growthNumber = new Intl.NumberFormat('en', {maximumFractionDigits: 2});
 function renderGrowth() {
   const n = Number($('growth-size').value);
   const curves = CURVES.filter((_, index) => selectedCurves.has(index));
   const flat = $('universe').hidden;
-  $('growth-scale').textContent = flat ? 'Log scale · input axis fits n' : 'Log scale · one depth lane per algorithm';
-  $('growth-checks').querySelectorAll('i').forEach((dot,i) => {
-    dot.style.background = flat ? CURVES[i].color : CURVES[i].light;
-  });
+  const key = [flat, ...selectedCurves].join(',');
+  const container = $('growth-table');
   $('growth-value').textContent = String(n);
-  $('growth-legend').replaceChildren(...curves.map(curve => {
-    const label = el('span');
-    const dot = el('i');
-    dot.style.background = $('universe').hidden ? curve.color : curve.light;
-    label.append(dot, curve.label);
-    return label;
-  }));
-  $('growth-table').replaceChildren(curves.length ? table(['Algorithm', 'Function', 'Operation count at n = ' + n], curves.map(curve => {
-    const value = curve.f(n);
-    return [curve.name, curve.label, value >= 1e9 ? value.toExponential(3) : value.toLocaleString('en', { maximumFractionDigits: 2 })];
-  })) : el('p', 'loading-note', 'Select a growth function to display operation counts.'));
+  if (container.dataset.selection !== key) {
+    container.dataset.selection = key;
+    $('growth-scale').textContent = flat ? 'Log scale · input axis fits n' : 'Log scale · one depth lane per algorithm';
+    $('growth-checks').querySelectorAll('i').forEach((dot,i) => {
+      dot.style.background = flat ? CURVES[i].color : CURVES[i].light;
+    });
+    $('growth-legend').replaceChildren(...curves.map(curve => {
+      const label = el('span');
+      const dot = el('i');
+      dot.style.background = flat ? curve.color : curve.light;
+      label.append(dot, curve.label);
+      return label;
+    }));
+    container.replaceChildren(curves.length ? table(['Algorithm', 'Function', 'Operation count'],
+      curves.map(curve => [curve.name, curve.label, ''])) :
+      el('p', 'loading-note', 'Select a growth function to display operation counts.'));
+  }
+  if (curves.length) {
+    container.querySelector('th:last-child').textContent = 'Operation count at n = ' + n;
+    container.querySelectorAll('tbody tr').forEach((row, i) => {
+      const value = curves[i].f(n);
+      row.lastElementChild.textContent = value >= 1e9 ? value.toExponential(3) : growthNumber.format(value);
+    });
+  }
   if (!$('universe').hidden) return drawUniverse();
   const layout = canvasContext($('growth-canvas'));
   if (!layout) return;
   const { ctx, width, height } = layout;
+  ctx.clearRect(0, 0, width, height);
   const left = 48, right = width - 16, top = 10, bottom = height - 29;
   const power = Math.max(1, ...curves.map(curve => Math.ceil(Math.log10(curve.f(n)))));
   const x = value => left + (right - left) * (value - 1) / (n - 1);
@@ -1411,7 +1432,15 @@ function setupGrowth() {
       renderGrowth();
     });
   });
-  $('growth-size').addEventListener('input', renderGrowth);
+  let pending = false;
+  $('growth-size').addEventListener('input', () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      renderGrowth();
+    });
+  });
 }
 
 function heading(title, subtitle, end) {
@@ -1608,7 +1637,6 @@ function route() {
     history.replaceState(null, '', '#analyzer');
     loadExample(sample);
   }
-  if (state.page === 'analyzer') requestAnimationFrame(drawHero);
   if (state.page === 'examples') renderExamples();
   if (state.page === 'growth') requestAnimationFrame(renderGrowth);
   if (state.page === 'models') {
@@ -1629,7 +1657,6 @@ $('collapse').onclick = () => {
   refreshCharts();
 };
 function refreshCharts() {
-  if (state.page === 'analyzer') requestAnimationFrame(drawHero);
   if (state.page === 'growth') requestAnimationFrame(renderGrowth);
 }
 $('theme').onclick = () => {
@@ -1820,8 +1847,7 @@ $('export-report').addEventListener('change', event => {
 });
 window.addEventListener('hashchange', route);
 window.addEventListener('resize', () => {
-  if (state.page === 'analyzer') drawHero();
-  if (state.page === 'growth') renderGrowth();
+  if (state.page === 'growth' && !$('growth-canvas').hidden) requestAnimationFrame(renderGrowth);
 });
 const nestedLoop = 'def checksum(values: list):\n    total = 0\n    for x in values:\n        for j in range(8):\n            total += x + j\n    return total';
 const scanLoop = 'def squares(values: list):\n    total = 0\n    for x in values:\n        total += x * x\n    return total';

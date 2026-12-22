@@ -228,16 +228,26 @@ function buildSceneShell(title, code, highlightLine, jumpToLine) {
 
 function enableSceneTilt(viewport, board) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let frame, pointer;
   viewport.addEventListener('pointermove', event => {
     if (reduced.matches || event.pointerType === 'touch') return;
+    pointer = event;
+    if (!frame) frame = requestAnimationFrame(tilt);
+  });
+  function tilt() {
+    frame = null;
+    const event = pointer;
     const rect = viewport.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const clamp = value => Math.max(0, Math.min(1, value));
     const x = clamp((event.clientX - rect.left) / rect.width);
     const y = clamp((event.clientY - rect.top) / rect.height);
     board.style.setProperty('--scene-x', (14 - y * 12) + 'deg');
     board.style.setProperty('--scene-y', ((x - .5) * 18) + 'deg');
-  });
+  }
   viewport.addEventListener('pointerleave', () => {
+    cancelAnimationFrame(frame);
+    frame = null;
     board.style.removeProperty('--scene-x');
     board.style.removeProperty('--scene-y');
   });
