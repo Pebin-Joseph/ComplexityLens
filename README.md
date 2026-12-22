@@ -82,6 +82,12 @@ Three successful fresh-profile launches per installed version on the same Window
 
 The measurements varied across launches, so these samples do not establish a whole-app speedup or memory reduction. The encoder directly removes a temporary float64 array during pooling. With the bundled model, a mixed-length batch of 5 and 282 tokens produced identical pooled embeddings and avoided a 3.3 MiB temporary allocation.
 
+### Encoder memory after longer analyses
+
+The current source disables ONNX Runtime's CPU memory arena and memory pattern cache for the local encoder. On Windows, a four-analysis sequence of 31, 371, 481 and 41 tokens used 730–733 MiB of private memory four seconds later, compared with 791–793 MiB in the same source build with both settings enabled. The installed v2.0.2 release used 799 MiB in one run of that longer workload. These totals include the app and WebView2. The shorter default example in the table above measures a different workload.
+
+The four reports matched the installed v2.0.2 reports exactly after excluding timing. Longer inference calls varied between runs, and the final short call took 42–57 ms with the change versus about 30 ms in the matched baseline. Model weights and the UI remain the same.
+
 ### Earlier Windows measurements
 
 These are medians of three alternating launches per release on the same Windows 11 Home x64 PC (build 26300, Intel Core i5-1035G1). Each launch used a fresh app profile. Startup was measured from process launch until the editor connected to the local backend. Memory is private memory summed across the app and its WebView2 child processes.

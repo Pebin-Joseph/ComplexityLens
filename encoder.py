@@ -29,6 +29,10 @@ class Encoder:
         options.intra_op_num_threads = threads
         options.inter_op_num_threads = 1
         options.add_session_config_entry('session.intra_op.allow_spinning', '0')
+        # Interactive requests vary in length and run serially. Release temporary
+        # inference buffers instead of retaining an arena sized for the longest run.
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
         options.log_severity_level = 3
         self.session = ort.InferenceSession(str(folder / 'encoder.onnx'), options, providers=['CPUExecutionProvider'])
         self.inputs = {entry.name: entry.type for entry in self.session.get_inputs()}
