@@ -286,7 +286,7 @@ function renderPrediction() {
       for (const [symbol, input] of Object.entries(symbolic.inputs)) panel.append(el('p', '', symbol + ' = ' + input));
       panel.append(el('p', '', symbolic.conditions));
       panel.append(costBreakdown(symbolic));
-      if (symbolic.pair_scene) panel.append(buildAnalysisScene(symbolic.pair_scene, highlightSceneLine, jumpToLine));
+      if (symbolic.pair_scene) panel.append(buildAnalysisScene(symbolic.pair_scene, highlightSceneLine, jumpToLine, source.value));
     }
     appendReview(panel, state.preview.review);
     for (const step of (symbolic?.steps || evidence).slice(0, 8)) {
@@ -382,7 +382,7 @@ function renderPrediction() {
   lead.after(reasoning);
   if (result.symbolic && !structuralReview) lead.after(costBreakdown(result.symbolic));
   if (result.symbolic?.pair_scene && !structuralReview) {
-    lead.after(buildAnalysisScene(result.symbolic.pair_scene, highlightSceneLine, jumpToLine));
+    lead.after(buildAnalysisScene(result.symbolic.pair_scene, highlightSceneLine, jumpToLine, report.code));
   }
   if (structuralReview) {
     const panel = el('div', 'estimate-explanation');

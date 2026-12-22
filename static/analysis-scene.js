@@ -1,6 +1,6 @@
 'use strict';
 
-function buildAnalysisScene(lines, highlightLine, jumpToLine) {
+function buildAnalysisScene(lines, highlightLine, jumpToLine, code) {
   const defaultInput = '7, 2, 5, 8, 3';
   const stages = [
     { name: 'Check pairs', line: lines.pairs },
@@ -13,8 +13,51 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
     element.textContent = text ?? '';
     return element;
   };
+  const host = make('div', 'scene-host');
   const section = make('section', 'analysis-scene');
+  const header = make('div', 'scene-header');
   const heading = make('h4', 'scene-heading', 'Pair analysis in 3D');
+  const expand = make('button', 'button button-small scene-expand', 'Split view');
+  expand.type = 'button';
+  header.append(heading, expand);
+  const dialog = make('dialog', 'scene-dialog');
+  dialog.setAttribute('aria-label', 'Pair walkthrough and source code');
+  const split = make('div', 'scene-split');
+  const sourcePanel = make('section', 'scene-code-panel');
+  const sourceHeader = make('div', 'scene-header');
+  const close = make('button', 'button button-small scene-close', 'Close split view');
+  close.type = 'button';
+  sourceHeader.append(make('h4', 'scene-heading', 'Python source'), close);
+  const codePane = make('div', 'scene-code');
+  codePane.setAttribute('role', 'region');
+  codePane.setAttribute('aria-label', 'Source with active line');
+  codePane.tabIndex = 0;
+  const codeRows = code.split('\n').map((text, index) => {
+    const row = make('div', 'scene-code-line');
+    const number = make('span', 'scene-code-number', index + 1);
+    number.setAttribute('aria-hidden', 'true');
+    row.append(number, make('code', '', text || ' '));
+    codePane.append(row);
+    return row;
+  });
+  sourcePanel.append(sourceHeader, codePane);
+  split.append(sourcePanel);
+  dialog.append(split);
+  host.append(section, dialog);
+  expand.addEventListener('click', () => {
+    split.append(section);
+    expand.hidden = true;
+    dialog.showModal();
+    showLine(currentLine());
+    close.focus();
+  });
+  close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    host.prepend(section);
+    expand.hidden = false;
+    showLine(currentLine());
+    if (host.isConnected) expand.focus();
+  });
   const sample = make('form', 'scene-sample-form');
   const label = make('label', 'scene-sample', 'Sample input');
   const input = make('input', 'scene-sample-input');
@@ -33,6 +76,13 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
   const step = make('button', 'button button-small scene-step', 'Step');
   play.type = step.type = 'button';
   transport.append(play, step);
+  const scrubLabel = make('label', 'scene-timeline');
+  const scrubText = make('span', 'scene-timeline-label', 'Timeline');
+  const scrub = make('input', 'scene-scrub');
+  scrub.type = 'range';
+  scrub.min = '0';
+  scrub.step = '1';
+  scrubLabel.append(scrubText, scrub);
   const viewport = make('div', 'scene-viewport');
   const board = make('div', 'scene-board');
   const status = make('p', 'scene-status');
@@ -43,7 +93,7 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
   tray.setAttribute('aria-label', 'Result tray');
   count.setAttribute('aria-live', 'polite');
   viewport.append(board);
-  section.append(heading, sample, controls, transport, viewport, status, tray);
+  section.append(header, sample, controls, transport, scrubLabel, viewport, status, tray);
   let active = 0;
   let cursor = 0;
   let timer = null;
@@ -53,19 +103,18 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
     button.type = 'button';
     button.addEventListener('click', () => {
       pause();
-      cursor = index === 0 ? 0 : pairs.length;
-      select(index);
+      seek(index === 0 ? 0 : pairs.length + Number(index === 2));
     });
-    button.addEventListener('pointerenter', () => highlightLine(line));
-    button.addEventListener('pointerleave', () => highlightLine(0));
-    button.addEventListener('focus', () => highlightLine(line));
-    button.addEventListener('blur', () => highlightLine(0));
+    button.addEventListener('pointerenter', () => showLine(line));
+    button.addEventListener('pointerleave', () => showLine(currentLine()));
+    button.addEventListener('focus', () => showLine(line));
+    button.addEventListener('blur', () => showLine(currentLine()));
     controls.append(button);
     return button;
   });
   const sourceButton = make('button', 'button button-small scene-source');
   sourceButton.type = 'button';
-  sourceButton.addEventListener('click', () => jumpToLine(stages[active].line));
+  sourceButton.addEventListener('click', () => goToLine(currentLine()));
   section.append(sourceButton);
 
   function createTile(pair, index) {
@@ -73,11 +122,11 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
     tile.type = 'button';
     tile.append(make('small', 'scene-operation', pair.left + ' + ' + pair.right),
       make('strong', 'scene-value', pair.total));
-    tile.addEventListener('pointerenter', () => highlightLine(tileLine(pair)));
-    tile.addEventListener('pointerleave', () => highlightLine(0));
-    tile.addEventListener('focus', () => highlightLine(tileLine(pair)));
-    tile.addEventListener('blur', () => highlightLine(0));
-    tile.addEventListener('click', () => jumpToLine(tileLine(pair)));
+    tile.addEventListener('pointerenter', () => showLine(tileLine(pair)));
+    tile.addEventListener('pointerleave', () => showLine(currentLine()));
+    tile.addEventListener('focus', () => showLine(tileLine(pair)));
+    tile.addEventListener('blur', () => showLine(currentLine()));
+    tile.addEventListener('click', () => goToLine(tileLine(pair)));
     tile.style.setProperty('--tile-delay', Math.min(index, 8) * 13 + 'ms');
     board.append(tile);
     return tile;
@@ -93,8 +142,49 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
     chips.replaceChildren();
     board.style.setProperty('--scene-rows', Math.ceil(pairs.length / 5));
     tiles = pairs.map(createTile);
-    select(0);
+    scrub.max = String(pairs.length + 1);
+    seek(0);
   }
+
+  function currentLine() {
+    if (active !== 1) return stages[active].line;
+    return kept.includes(pairs[cursor - 1]) ? lines.growth : lines.filter;
+  }
+
+  let highlightedRow;
+  function showLine(line) {
+    highlightLine(line);
+    highlightedRow?.classList.remove('active-scene-code');
+    highlightedRow?.removeAttribute('aria-current');
+    highlightedRow = codeRows[line - 1];
+    if (!highlightedRow) return;
+    highlightedRow.classList.add('active-scene-code');
+    highlightedRow.setAttribute('aria-current', 'true');
+    if (dialog.open) {
+      const y = highlightedRow.getBoundingClientRect().top - codePane.getBoundingClientRect().top;
+      if (y < 0 || y + highlightedRow.offsetHeight > codePane.clientHeight) {
+        codePane.scrollTop += y - codePane.clientHeight / 2;
+      }
+    }
+  }
+
+  function goToLine(line) {
+    if (dialog.open) {
+      codePane.focus({ preventScroll: true });
+      showLine(line);
+    } else jumpToLine(line);
+  }
+
+  function seek(position) {
+    cursor = Math.min(position, pairs.length);
+    select(position === 0 ? 0 : position > pairs.length ? 2 : 1);
+    showLine(currentLine());
+  }
+
+  scrub.addEventListener('input', () => {
+    pause();
+    seek(Number(scrub.value));
+  });
 
   function pause() {
     clearInterval(timer);
@@ -104,20 +194,13 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
 
   function advance() {
     if (active === 2) return;
-    if (cursor === pairs.length) {
-      select(2);
-      highlightLine(lines.sort);
-      pause();
-      return;
-    }
-    const pair = pairs[cursor++];
-    select(1);
-    highlightLine(kept.includes(pair) ? lines.growth : lines.filter);
+    seek(cursor + 1);
+    if (active === 2) pause();
   }
 
   play.addEventListener('click', () => {
     if (timer !== null) { pause(); return; }
-    if (active === 2) { cursor = 0; select(0); }
+    if (active === 2) seek(0);
     play.textContent = 'Pause';
     timer = setInterval(() => {
       if (section.isConnected && section.getClientRects().length) advance();
@@ -135,7 +218,6 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
     }
     input.removeAttribute('aria-invalid');
     feedback.textContent = 'Sample updated. Your code stays unexecuted.';
-    highlightLine(0);
     reset(parts.map(Number));
   });
 
@@ -148,7 +230,6 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
   function select(index) {
     active = index;
     section.dataset.stage = String(index);
-    const stage = stages[index];
     buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
     const collected = active === 2 ? ascending : pairs.slice(0, cursor).filter(pair => kept.includes(pair));
     const last = pairs[cursor - 1];
@@ -164,7 +245,11 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
       return chip;
     }));
     step.disabled = index === 2;
-    sourceButton.textContent = 'Go to line ' + stage.line;
+    scrub.value = String(index === 2 ? pairs.length + 1 : cursor);
+    const frame = index === 0 ? 'Start' : index === 2 ? 'Sorted' : 'Pair ' + cursor + ' of ' + pairs.length;
+    scrubText.textContent = 'Timeline · ' + frame;
+    scrub.setAttribute('aria-valuetext', frame);
+    sourceButton.textContent = 'Go to line ' + currentLine();
     tiles.forEach((tile, i) => {
       const pair = pairs[i];
       const selected = kept.includes(pair);
@@ -199,5 +284,5 @@ function buildAnalysisScene(lines, highlightLine, jumpToLine) {
     board.style.removeProperty('--scene-y');
   });
   reset(defaultInput.split(',').map(Number));
-  return section;
+  return host;
 }
