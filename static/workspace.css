@@ -284,3 +284,30 @@
 @media(prefers-reduced-motion:no-preference) {
   .scene-chip { animation:enter .20s ease-out; }
 }
+
+#complexity-core {
+  position:absolute; right:12%; top:0; height:100%; width:32%;
+  border:0; padding:0; background:transparent; cursor:pointer;
+}
+#hero-art { display:block; width:100%; height:100%; }
+#complexity-core:focus-visible { outline:2px solid #89f4ff; outline-offset:-5px; border-radius:14px; }
+@media(max-width:900px) {
+  #complexity-core { right:0; width:30%; }
+  .hero-copy { max-width:70%; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  :root { --ease-out:cubic-bezier(.2,.75,.25,1); --feedback:165ms var(--ease-out); }
+  .button,.ghost,.nav-list a,.hero-axis,.segmented button,.example-card,.evidence-item {
+    transition:background-color var(--feedback),border-color var(--feedback),color var(--feedback),
+      translate var(--feedback),transform var(--feedback),box-shadow var(--feedback);
+  }
+  @media(hover:hover) {
+    .button:enabled:hover,.hero-axis:hover { translate:0 -1px; box-shadow:0 4px 10px #10163820; }
+    .nav-list a:hover { translate:3px 0; }
+    .example-card:hover,.example-card:focus-within { translate:0 -2px; border-color:#739be1; }
+  }
+  .button:enabled:active,.ghost:enabled:active,.nav-list a:active,.hero-axis:active {
+    translate:0; transform:scale(.97); transition-duration:75ms;
+  }
+  #complexity-core:active { transform:none; }
+}

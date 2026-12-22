@@ -279,6 +279,7 @@ function renderPrediction() {
     const { symbolic, evidence } = state.preview;
     const panel = el('div', 'estimate-explanation');
     const needsReview = Boolean(state.preview.review?.length);
+    core.update(needsReview ? 'Review suggested' : symbolic?.bound || 'Static bound unavailable');
     panel.append(el('h4', '', needsReview ? 'Review suggested'
       : symbolic ? 'Conditional upper bound · ' + symbolic.bound : 'Static bound unavailable'));
     if (symbolic && !needsReview) {
@@ -300,6 +301,7 @@ function renderPrediction() {
     return;
   }
   if (!report) {
+    core.update();
     const placeholder = el('div', 'result-placeholder');
     placeholder.append(el('span', '', '◈'), el('b', '', state.busy ? 'Analyzing Python' : 'Ready to analyze'),
       el('p', '', state.busy ? 'Running CodeBERT and the static analysis pipeline.' : 'The selected model will score all seven categories here.'));
@@ -326,6 +328,7 @@ function renderPrediction() {
     title.replaceChildren(el('div', 'big-o', 'Review suggested'),
       el('div', 'score-name', 'Model candidate · ' + model.label));
   }
+  core.update(title.firstChild.textContent);
   const stat = el('div', 'score-stat', percent(model.score));
   stat.hidden = Boolean(conditional);
   stat.style.setProperty('--vote', percent(model.score));
@@ -743,40 +746,142 @@ function canvasContext(canvas) {
   return { ctx, width, height };
 }
 
-function drawHero() {
-  const layout = canvasContext($('hero-art'));
-  if (!layout) return;
-  const { ctx, width, height } = layout;
-  const glow = ctx.createLinearGradient(0, 0, width, 0);
-  glow.addColorStop(0, '#8573ff00');
-  glow.addColorStop(.29, '#9482ff');
-  glow.addColorStop(.65, '#4aabff');
-  glow.addColorStop(1, '#54ffe8');
-  ctx.strokeStyle = glow;
-  ctx.fillStyle = glow;
-  // Project successive cross-sections of a rippled surface.
-  for (let row = 0; row < 54; row++) {
-    const depth = row / 53;
-    ctx.beginPath();
-    for (let col = 0; col <= 160; col++) {
-      const t = col / 160;
-      const crest = Math.sin(t * 7.8 - depth * 3.4 + .8);
-      const ripple = Math.cos(t * 13 + depth * 2);
-      const y = height * (.34 + depth * .45 + crest * .22 + ripple * .085 - t * .16);
-      const x = width * t;
-      if (col === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-      if (col % 4 === 0) {
-        ctx.globalAlpha = .45 + .48 * Math.pow(1 - depth, 2);
-        ctx.fillRect(x, y, 1.45, 1.45);
+function createCore() {
+  const button = $('complexity-core');
+  const canvas = $('hero-art');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let layout, frame, lastTime, visible = false;
+  let angle = .32, tilt = .22, heading = .32, pitch = .22;
+  let spread = 0, hue = 190, targetHue = 190;
+
+  function paint() {
+    const {ctx, width, height} = layout;
+    const radius = Math.min(width * .24, height * .36);
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(radius, radius);
+    const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 1.7);
+    halo.addColorStop(0, `hsla(${hue},95%,60%,.48)`);
+    halo.addColorStop(1, 'transparent');
+    ctx.fillStyle = halo;
+    ctx.fillRect(-2,-2,4,4);
+    for (const slope of [-.35, .35]) {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 1.85, .56, slope, 0, 2 * Math.PI);
+      ctx.lineWidth = .016;
+      ctx.strokeStyle = `hsla(${hue},95%,80%,.42)`;
+      ctx.stroke();
+    }
+
+    // Project two staggered rings and their tips, then draw back to front.
+    function point(a, y, r) {
+      const x = r * Math.cos(a + angle);
+      const z = r * Math.sin(a + angle);
+      const depth = z * Math.cos(tilt) + y * Math.sin(tilt);
+      const scale = 5 / (5 - depth);
+      return [x * scale, (y * Math.cos(tilt) - z * Math.sin(tilt)) * scale, depth];
+    }
+    const faces = [];
+    function face(a, b, c) {
+      faces.push({vertices:[a,b,c], depth:(a[2]+b[2]+c[2])/3});
+    }
+    const step = Math.PI / 3;
+    for (let i = 0; i < 6; i++) {
+      const a = i * step;
+      for (const side of [-1, 1]) {
+        const offset = side === 1 ? step / 2 : 0;
+        const left = point(a + offset, side * .32, .84);
+        const right = point(a + offset + step, side * .32, .84);
+        face(left, right, point(0, side * 1.12, 0));
+        face(left, right, point(a + offset + step / 2, -side * .32, .84));
       }
     }
-    ctx.globalAlpha = .14 + .38 * Math.pow(Math.cos(depth * 6), 4);
-    ctx.lineWidth = .8;
-    ctx.stroke();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = .019;
+    ctx.strokeStyle = '#dcffffb0';
+    for (const {vertices, depth} of faces.sort((a,b) => a.depth - b.depth)) {
+      const [a,b,c] = vertices;
+      const dx = spread * (a[0]+b[0]+c[0])/3;
+      const dy = spread * (a[1]+b[1]+c[1])/3;
+      const light = 48 + 24 * depth - 20 * a[1];
+      ctx.fillStyle = `hsla(${hue + 32 + 38 * b[0]},95%,${light}%,.73)`;
+      ctx.beginPath();
+      for (const [x,y] of vertices) ctx.lineTo(x + dx, y + dy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
-  ctx.globalAlpha = 1;
+
+  function tick(time) {
+    frame = null;
+    const dt = Math.min(.05, (time - lastTime) / 1000);
+    lastTime = time;
+    const blend = reduced.matches ? 1 : 1 - Math.exp(-12 * dt);
+    if (state.busy && !reduced.matches) heading += dt * 2;
+    const expansion = state.busy || button.matches('[aria-pressed=true]') ? .36 : 0;
+    angle += (heading - angle) * blend;
+    tilt += (pitch - tilt) * blend;
+    spread += (expansion - spread) * blend;
+    hue += (targetHue - hue) * blend;
+    paint();
+    const moving = Math.abs(angle-heading) + Math.abs(tilt-pitch) +
+      Math.abs(expansion-spread) + Math.abs(targetHue-hue)/100;
+    if (!reduced.matches && (state.busy || moving > .001)) frame = requestAnimationFrame(tick);
+  }
+
+  function wake() {
+    if (visible && layout && !document.hidden && frame == null) {
+      lastTime = performance.now();
+      frame = requestAnimationFrame(tick);
+    }
+  }
+  function resize() {
+    layout = canvasContext(canvas);
+    wake();
+  }
+  function visibility() {
+    cancelAnimationFrame(frame);
+    frame = null;
+    wake();
+  }
+  new ResizeObserver(resize).observe(canvas);
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    visibility();
+  }).observe(canvas);
+  document.addEventListener('visibilitychange', visibility);
+  reduced.addEventListener('change', wake);
+  button.onpointermove = event => {
+    if (reduced.matches) return;
+    const rect = button.getBoundingClientRect();
+    heading = .32 + ((event.clientX - rect.left) / rect.width - .5) * 3;
+    pitch = .22 + ((event.clientY - rect.top) / rect.height - .5);
+    wake();
+  };
+  button.onpointerleave = () => {
+    heading = .32;
+    pitch = .22;
+    wake();
+  };
+  button.onclick = () => {
+    button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') !== 'true');
+    wake();
+  };
+  function update(label = '') {
+    const complexity = CURVES.findIndex(curve => curve.label === label);
+    targetHue = complexity < 0 ? 190 : 135 + complexity * 29;
+    button.title = 'Complexity Core · ' + (state.busy ? 'Analyzing…' : label || 'Ready') +
+      ' · Click to toggle exploded view';
+    wake();
+  }
+  return {resize, update};
 }
+const core = createCore();
+function drawHero() { core.resize(); }
+
 const CURVES = [
   { label: 'O(1)', color: '#756491', f: () => 1 },
   { label: 'O(log n)', color: '#1d907d', f: n => Math.log2(n) },
