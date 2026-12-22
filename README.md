@@ -4,6 +4,10 @@ ComplexityLens estimates the worst-case time-complexity category of Python sourc
 
 ## Run the Windows app
 
+Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/latest/download/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
+
+### Portable build
+
 Extract the Windows x64 archive and open **ComplexityLens.exe** from the extracted folder. Keep the **_internal** folder next to the executable. The portable build includes Python, the analyzer and its model files. It uses the Microsoft Edge WebView2 Runtime already installed on most Windows 10 and 11 computers. If the app reports a missing runtime, install the [Evergreen WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
 
 **Ctrl+O** opens a Python file, **Ctrl+S** saves the editor as a Python file, **Ctrl+Enter** analyzes it, and **Ctrl+K** opens the command palette. You can also drop a .py file onto the editor. The desktop app restores the latest editor draft from the current Windows user's local app data. Closing the window also stops its local analysis server.
@@ -14,6 +18,8 @@ Build the Windows application using 64-bit Python 3.12, with the model files pre
     powershell -NoProfile -ExecutionPolicy Bypass -File build-windows.ps1
 
 The portable folder is generated at **dist/ComplexityLens**.
+
+To compile the setup executable, install NSIS 3 and run **build-setup.ps1** after the desktop build. Pass **-Compiler** with the full path to makensis.exe if needed. The script downloads and verifies Microsoft's WebView2 bootstrapper and writes **dist/ComplexityLens-Setup-x64.exe**.
 
 ## Run in a browser
 
