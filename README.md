@@ -1,6 +1,36 @@
-# ComplexityLens
+<div align="center">
 
-ComplexityLens estimates the worst-case time-complexity category of Python source. It combines a frozen CodeBERT encoder with features from Python’s abstract syntax tree (AST). The Model Lab compares the hybrid with its two single-branch baselines on the same unseen CodeComplex problems.
+# ComplexityLens Studio
+
+**Understand how your Python code scales.**
+
+A local complexity workbench combining CodeBERT, Python syntax analysis, and interactive experiments.
+
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20Setup-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/latest/download/ComplexityLens-Setup-x64.exe)
+
+[Installation](#run-the-windows-app) · [Features](#features) · [How it works](#how-it-works) · [Model card](#model-card) · [Research and evaluation](EVALUATION.md)
+
+Windows 10 / 11 x64 · Offline analysis · Python 3
+
+</div>
+
+![ComplexityLens Studio analyzer showing Python code, a complexity estimate, and static analysis](docs/images/analyzer.png)
+
+## Features
+
+- **Complexity analyzer** estimates worst-case time complexity with Auto routing and lets you compare the hybrid, CodeBERT and AST-only model scores.
+- **Explainable results** show a conditional static upper bound, assumptions, input dimensions and source-linked AST evidence. Expand the explanation to explore agreement or disagreement with the model.
+- **Optimization guidance** identifies recognized costly patterns and explains the conditions and tradeoffs behind suggested changes.
+- **Before-and-after comparison** saves an editor baseline and compares code changes, static bounds and model responses in the Experiment Lab.
+- **What-if calculator** estimates the work and extra storage involved in replacing repeated list membership checks with a set.
+- **Function explorer** opens a Python module, lists its functions and lets you analyze one at a time.
+- **Example library and growth explorer** provide worked examples and interactive theoretical growth curves.
+- **Model Lab** presents saved evaluation results, confusion matrices and classroom audits.
+- **Windows workspace** includes dark and light themes, a collapsible sidebar, drag-and-drop file opening, a command palette, report export and local draft recovery.
+
+## How it works
+
+Python source is encoded by a locally stored CodeBERT model and analyzed as a syntax tree. The workbench combines learned model predictions with structural evidence and presents the assumptions behind any supported static bound. Predictions are educational estimates and should be reviewed against the code and its inputs.
 
 ## Run the Windows app
 
