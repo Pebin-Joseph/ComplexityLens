@@ -11,6 +11,7 @@ const state = { page: 'analyzer', key: null, ready: false, busy: false, sample: 
   tab: 'evidence', report: null, history: [], line: 0, filter: 'All examples', evaluation: null, evalMode: 'hybrid' };
 let draftRevision = 0;
 let draftTimer;
+let queuedExample;
 let draftWrite = Promise.resolve();
 
 function desktopWorkspace(body) {
@@ -160,7 +161,9 @@ function loadExample(example, run = true) {
   state.mode = 'auto';
   state.tab = 'evidence';
   renderReport();
-  if (run) analyze();
+  if (!run) return;
+  if (state.busy) queuedExample = state.assumptionsRevision;
+  else analyze();
 }
 
 function setBusy(value) {
@@ -222,6 +225,8 @@ async function analyze(options) {
     return;
   }
   const assumptionsRevision = state.assumptionsRevision;
+  const isCurrent = () => submitted.code === source.value && submitted.name === state.name
+    && assumptionsRevision === state.assumptionsRevision;
   showError('');
   state.report = null;
   state.preview = null;
@@ -232,8 +237,7 @@ async function analyze(options) {
       headers: { 'Content-Type': 'application/json', 'X-Workbench-Key': state.key },
       body: JSON.stringify({ source: submitted.code, assumptions }) });
     const result = await response.json();
-    const current = submitted.code === source.value && submitted.name === state.name
-      && assumptionsRevision === state.assumptionsRevision;
+    const current = isCurrent();
     if (!response.ok) {
       if (current) {
         showError(result.error || 'Analysis failed.', result.line, result.column);
@@ -250,10 +254,12 @@ async function analyze(options) {
       JSON.stringify(item.result.input_assumptions || {}) !== JSON.stringify(result.input_assumptions || {}))].slice(0, 6);
     if (current) state.report = report;
   } catch (error) {
-    showError('The local app could not complete the request. Check that its launch window is running.');
+    if (isCurrent()) showError('The local app could not complete the request. Check that its launch window is running.');
   } finally {
     setBusy(false);
-    if (!preview && !state.report && source.value !== submitted.code && state.sample) analyze();
+    const pending = queuedExample;
+    queuedExample = undefined;
+    if (pending === state.assumptionsRevision && state.sample && source.value === state.sample.code) analyze();
   }
 }
 
@@ -305,21 +311,21 @@ function analysisFilm(trace, prediction, autoplay) {
   const tokens = trace.words.map((word, i) => [(.5 + i % 4) / 4, i < 4 ? .31 : .69, word]);
   const sourceLines = trace.lines.map((line, i) => [.5, .25 + i * .25, line]);
   const scenes = [sourceLines, tokens, tree, network, [[.5, .5, prediction]]];
-  let frame, started, layout;
+  let frame, started, layout, settledStage;
   function draw(time) {
     if (!panel.isConnected || !canvas.offsetWidth) return;
     // Hold still frames without repainting the canvas until the next transition.
-    const elapsedStage = time - started;
+    const elapsedStage = Math.max(0, time - started);
     const hold = elapsedStage % 800 < 425 && elapsedStage < 2400;
     if (hold && !reduced.matches && layout && Math.round(layout.width) === canvas.offsetWidth &&
-        stage.textContent === captions[Math.floor(elapsedStage/800)]) {
+        settledStage === Math.floor(elapsedStage / 800)) {
       frame = requestAnimationFrame(draw);
       return;
     }
     if (!layout || Math.round(layout.width) !== canvas.offsetWidth) layout = canvasContext(canvas);
     if (!layout) return;
     const {ctx, width, height} = layout;
-    const elapsed = reduced.matches ? 4000 : time - started;
+    const elapsed = reduced.matches ? 4000 : elapsedStage;
     const index = Math.min(4, Math.floor(elapsed / 800));
     const next = Math.min(4, index + 1);
     const progress = Math.max(0, (elapsed % 800 - 425) / 375);
@@ -373,6 +379,7 @@ function analysisFilm(trace, prediction, autoplay) {
         ctx.fillText(text,scene === 0 ? 10 : x,y,limit);
       });
     }
+    settledStage = mix === 0 ? index : undefined;
     layer(index, index === 4 ? 1 : 1-mix);
     if (index < 4) layer(next,mix);
     if (index < 4) frame = requestAnimationFrame(draw);
@@ -380,6 +387,7 @@ function analysisFilm(trace, prediction, autoplay) {
   }
   function start() {
     cancelAnimationFrame(frame);
+    settledStage = undefined;
     started = performance.now();
     replay.textContent = 'Restart';
     frame = requestAnimationFrame(draw);
