@@ -1,6 +1,8 @@
 """Local, static-only Python analyzer and research dashboard."""
 
 import argparse
+import io
+import tokenize
 import ast
 import json
 import logging
@@ -40,6 +42,31 @@ class InputError(ValueError):
         super().__init__(message)
         self.line = line
         self.column = column
+
+
+def analysis_trace(tree, source):
+    """Small lexical and syntax samples for the prediction animation."""
+    lines = [line if len(line) <= 48 else line[:47] + '…' for line in source.splitlines() if line.strip()][:3]
+    words = []
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.string.strip() and token.type != tokenize.COMMENT:
+                words.append(token.string if len(token.string) <= 16 else token.string[:15] + '…')
+            if len(words) == 8:
+                break
+    except (IndentationError, tokenize.TokenError):
+        return None
+    if not words or not tree.body:
+        return None
+    nodes = []
+    queue = [(tree.body[0], -1, 0)]
+    for node, parent, depth in queue:
+        index = len(nodes)
+        nodes.append((type(node).__name__, parent, depth))
+        if depth < 2:
+            children = [child for child in ast.iter_child_nodes(node) if not isinstance(child, ast.expr_context)]
+            queue.extend((child, index, depth + 1) for child in children[:2])
+    return dict(lines=lines, words=words, nodes=nodes)
 
 
 def parse_source(source: str) -> ast.AST:
@@ -227,7 +254,7 @@ class Lab:
         reason = routed_cost(tree, top_class, bool(classroom))
         override = dict(label=LABELS[reason[0]], reason=reason[1]) if reason else None
         return dict(details, models=models, ensemble=consensus, token_ast=token_label, classroom=classroom, contest=contest, contest_evidence=override, labels=LABELS, warnings=WARNINGS, schema=SCHEMA, **static_analysis(tree),
-                    tokens=len(token_ids[0]), token_limit=MAX_TOKENS, lines=len(source.splitlines()))
+                    trace=analysis_trace(tree, source), tokens=len(token_ids[0]), token_limit=MAX_TOKENS, lines=len(source.splitlines()))
 
 
 class Handler(BaseHTTPRequestHandler):

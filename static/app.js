@@ -170,7 +170,7 @@ function setBusy(value) {
   $('analyze').lastChild.textContent = value ? ' Analyzing…' : ' Analyze code';
   $('run-note').textContent = value ? 'Analyzing locally…'
     : state.report ? `${state.report.result.latency_ms} ms · locally` : 'Runs locally';
-  renderPrediction();
+  renderPrediction(!value && Boolean(state.report));
 }
 
 async function connect() {
@@ -270,7 +270,126 @@ function scoreBar(label, value, highlighted = false, color = '') {
   return row;
 }
 
-function renderPrediction() {
+function analysisFilm(trace, prediction, autoplay) {
+  const panel = el('div', 'analysis-film');
+  const stage = el('span');
+  const canvas = el('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const replay = button('Replay', start, 'ghost');
+  replay.hidden = reduced.matches;
+  const header = el('div');
+  header.append(stage, replay);
+  panel.append(header, canvas);
+  const captions = ['Python source', 'Python tokens', 'AST · sample', 'Neural connections · schematic', 'Prediction'];
+  const layers = [3, 4, 2, 1];
+  const network = [];
+  const edges = [];
+  let previous = [];
+  layers.forEach((count, column) => {
+    const current = [];
+    for (let i = 0; i < count; i++) {
+      const index = network.length;
+      current.push(index);
+      network.push([.14 + column * .24, (i + 1) / (count + 1)]);
+      for (const parent of previous) edges.push([parent, index]);
+    }
+    previous = current;
+  });
+  const tree = [];
+  const branches = [];
+  trace.nodes.forEach(([name, parent, depth], index) => {
+    const peers = trace.nodes.filter(node => node[2] === depth);
+    const rank = trace.nodes.slice(0, index).filter(node => node[2] === depth).length;
+    tree.push([(rank + .5) / peers.length, .16 + depth * .34, name]);
+    if (parent >= 0) branches.push([parent, index]);
+  });
+  const tokens = trace.words.map((word, i) => [(.5 + i % 4) / 4, i < 4 ? .31 : .69, word]);
+  const sourceLines = trace.lines.map((line, i) => [.5, .25 + i * .25, line]);
+  const scenes = [sourceLines, tokens, tree, network, [[.5, .5, prediction]]];
+  let frame, started, layout;
+  function draw(time) {
+    if (!panel.isConnected || !canvas.offsetWidth) return;
+    if (!layout || Math.round(layout.width) !== canvas.offsetWidth) layout = canvasContext(canvas);
+    if (!layout) return;
+    const {ctx, width, height} = layout;
+    const elapsed = reduced.matches ? 4000 : time - started;
+    const index = Math.min(4, Math.floor(elapsed / 800));
+    const next = Math.min(4, index + 1);
+    const progress = Math.max(0, (elapsed % 800 - 425) / 375);
+    const mix = progress * progress * (3 - 2 * progress);
+    const caption = captions[mix < .5 ? index : next];
+    if (stage.textContent !== caption) stage.textContent = caption;
+    ctx.clearRect(0, 0, width, height);
+    const from = scenes[index], to = scenes[next];
+    const points = Array.from({length:Math.max(from.length, to.length)}, (_, i) => {
+      const a = from[i % from.length], b = to[i % to.length];
+      return [(a[0] + (b[0]-a[0])*mix)*width, (a[1] + (b[1]-a[1])*mix)*height];
+    });
+    function layer(scene, opacity) {
+      if (!opacity) return;
+      ctx.globalAlpha = opacity;
+      const links = scene === 2 ? branches : scene === 3 ? edges : [];
+      for (const [a,b] of links) {
+        ctx.beginPath();
+        ctx.moveTo(...points[a]);
+        ctx.lineTo(...points[b]);
+        ctx.strokeStyle = '#74caff85';
+        ctx.stroke();
+        const pulse = (elapsed / 550 + a * .12) % 1;
+        ctx.fillStyle = '#96fff3';
+        ctx.beginPath();
+        ctx.arc(...points[a].map((v,k) => v + (points[b][k]-v)*pulse), 1.8, 0, Math.PI*2);
+        ctx.fill();
+      }
+      scenes[scene].forEach(([, ,text], i) => {
+        const [x,y] = points[i];
+        ctx.beginPath();
+        if (scene === 3) {
+          ctx.arc(x,y,5,0,Math.PI*2);
+          ctx.fillStyle = i % 2 ? '#af96ff' : '#65e8ff';
+          ctx.fill();
+          return;
+        }
+        const limit = scene === 0 || scene === 4 ? width - 18 : width / 4 - 10;
+        ctx.font = scene === 4 ? 'bold 22px Segoe UI' : '12px Consolas, monospace';
+        if (scene === 1 || scene === 2) {
+          const size = Math.min(limit,ctx.measureText(text).width) + 8;
+          ctx.roundRect(x-size/2,y-11,size,22,6);
+          ctx.fillStyle = '#243659';
+          ctx.fill();
+          ctx.strokeStyle = '#698ec9';
+          ctx.stroke();
+        }
+        ctx.fillStyle = scene === 4 ? '#88f7ee' : '#e4edff';
+        ctx.textAlign = scene === 0 ? 'left' : 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text,scene === 0 ? 10 : x,y,limit);
+      });
+    }
+    layer(index, index === 4 ? 1 : 1-mix);
+    if (index < 4) layer(next,mix);
+    if (index < 4) frame = requestAnimationFrame(draw);
+    else replay.textContent = 'Replay';
+  }
+  function start() {
+    cancelAnimationFrame(frame);
+    started = performance.now();
+    replay.textContent = 'Restart';
+    frame = requestAnimationFrame(draw);
+  }
+  if (autoplay && !reduced.matches) start();
+  else started = -4000;
+  new ResizeObserver(() => {
+    if (canvas.offsetWidth && panel.isConnected) {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(draw);
+    }
+  }).observe(canvas);
+  return panel;
+}
+
+function renderPrediction(autoplay = false) {
   const target = $('prediction-body');
   const report = state.report;
   $('model-tag').textContent = (MODES[state.mode] || 'Auto').toUpperCase() + ' MODEL';
@@ -328,7 +447,6 @@ function renderPrediction() {
     title.replaceChildren(el('div', 'big-o', 'Review suggested'),
       el('div', 'score-name', 'Model candidate · ' + model.label));
   }
-  core.update(title.firstChild.textContent);
   const stat = el('div', 'score-stat', percent(model.score));
   stat.hidden = Boolean(conditional);
   stat.style.setProperty('--vote', percent(model.score));
@@ -357,6 +475,8 @@ function renderPrediction() {
     controls.firstChild.textContent = 'Original model scores';
     target.insertBefore(el('p', 'score-reference', evidence.reason), controls);
   }
+  core.update(title.firstChild.textContent);
+
   if (automatic) target.append(el('p', 'score-reference', adapted
     ? 'Closest training pattern · ' + model.family + '. Votes measure similarity among classroom examples.'
     : 'Auto used the ' + (model.route || 'hybrid model').toLowerCase() + ' for this snippet.'));
@@ -404,6 +524,7 @@ function renderPrediction() {
     warning.setAttribute('role', 'note');
     lead.after(warning);
   }
+  if (result.trace) lead.after(analysisFilm(result.trace, title.firstChild.textContent, autoplay));
   if (model.label === 'NP-hard*') target.append(el('p', 'score-warning', 'NP-hard* names a benchmark category. It does not prove hardness.'));
 }
 
