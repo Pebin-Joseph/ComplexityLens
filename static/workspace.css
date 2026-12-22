@@ -404,7 +404,7 @@
   }
 }
 
-:root[data-theme=night] :is(#page-growth, #page-models) {
+:root[data-theme=night] :is(#page-growth, #page-models, #page-examples, #page-experiments) {
   --research-inset:clamp(13px, 1.55vw, 22px);
   --research-gap:clamp(12px, 1.45vw, 22px);
   --research-focus:#b6d6ff;
@@ -457,4 +457,43 @@
   .model-bar .prob-value { color:#ebf1fc; text-align:right; }
   .confusion-table td { color:#f5f5fa; border:2px solid var(--white); }
   .confusion-table .diag { color:white; font-weight:750; }
+}
+
+:root[data-theme=night] #page-examples {
+  #binary-walkthrough { margin-top:12px; }
+  .filter-row { gap:8px; }
+  .filter-row .button[aria-pressed=true] {
+    color:#e0ebff;
+    box-shadow:inset 0 -2px var(--research-focus);
+  }
+  .example-grid { gap:var(--research-gap); }
+  .example-card { padding:var(--research-inset); gap:10px; }
+  .example-card h3 { font-size:16px; font-weight:650; letter-spacing:-.018em; }
+  .example-card p { color:#c4c5cf; font-size:13px; line-height:1.55; }
+  .example-top { flex-wrap:wrap; }
+  .example-top span:first-child { color:#b8b8c3; font-size:11px; }
+  .example-code { color:#e0e3ec; padding:10px; }
+}
+
+:root[data-theme=night] #page-experiments {
+  .guide-copy { padding:var(--research-inset); }
+  .experiment { display:grid; gap:12px; }
+  .experiment label { color:#e1e2e9; font-weight:600; }
+  .experiment > select { justify-self:start; margin:0; max-width:100%; }
+  #pair-question { margin:0; color:#c4c5cf; }
+  .experiment .guide-grid { gap:var(--research-gap); }
+  .experiment .guide-grid label { min-width:0; }
+  .experiment textarea {
+    margin-top:8px;
+    color:#e5e5ee;
+    border-color:#494950;
+  }
+  .experiment textarea:focus-visible { outline:2px solid var(--research-focus); outline-offset:2px; }
+  .pair-actions { margin-top:4px; align-items:end; }
+  .pair-actions label { display:grid; gap:6px; }
+  #pair-results h3 { font-size:16px; font-weight:650; letter-spacing:-.018em; }
+  #pair-results h3:not(:first-child) { margin-top:22px; }
+  #pair-results p { color:#c4c5cf; }
+  #pair-results .table-wrap { padding-inline:0; }
+  #pair-results .code-diff { color:#e3e4ee; padding:12px; }
 }
