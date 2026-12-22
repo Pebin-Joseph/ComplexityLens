@@ -1,0 +1,20 @@
+name: Windows release benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [benchmark/windows-v110]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, measure and uninstall both releases
+        run: ./tools/benchmark-releases.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-benchmark
+          path: benchmark-results.json
