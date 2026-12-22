@@ -80,6 +80,10 @@
             </article>
           </div>
           <div class="error-box" id="analysis-error" role="alert" hidden></div>
+          <section id="results-tour" class="card" aria-label="Scroll through analysis results" hidden>
+            <figure><h3>Time complexity</h3><canvas aria-hidden="true"></canvas><figcaption></figcaption></figure>
+            <div class="tour-chapters"></div>
+          </section>
           <section class="insights card" aria-labelledby="insights-title">
             <div class="card-heading"><div><h3 id="insights-title">Analysis details</h3><p id="details-summary">Inspect evidence and compare the three model branches.</p></div><div class="report-actions"><button id="copy-report" class="button button-small" disabled>Copy report</button><label class="select-wrap"><span class="sr-only">Download report</span><select id="export-report" disabled><option value="">Download report</option><option value="json">JSON report</option><option value="md">Markdown report</option></select></label></div></div>
             <div class="tabbar" role="tablist" aria-label="Analysis details" id="detail-tabs">

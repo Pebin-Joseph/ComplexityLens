@@ -758,8 +758,153 @@ function renderHistory() {
   }
 }
 
+function createResultsTour() {
+  const tour = $('results-tour');
+  const canvas = tour.querySelector('canvas');
+  const chapters = tour.querySelector('.tour-chapters');
+  const caption = tour.querySelector('figcaption');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let slides = [], frame, visible, layout;
+
+  function growth(bound) {
+    const label = bound?.replaceAll(' · ', ' ');
+    const f = label === 'O(n² log n)' ? n => n*n*Math.log2(n)
+      : CURVES.find(curve => curve.label === label)?.f;
+    if (!f) return [];
+    return Array.from({length:12}, (_, i) => f(i+1)/f(12));
+  }
+
+  function build(result) {
+    tour.hidden = !result;
+    chapters.replaceChildren();
+    slides = [];
+    delete tour.dataset.stage;
+    if (!result) return;
+    const estimate = result.review?.length ? null : result.symbolic;
+    const space = estimate?.space;
+    const work = estimate?.work?.filter(item => item.kind === 'Time') || [];
+    const time = estimate?.bound || autoEstimate(result).label;
+    function chapter(title, summary, series, legend) {
+      const block = el('section');
+      block.append(el('h3', '', title), el('strong', '', summary));
+      chapters.append(block);
+      slides.push({title, block, series, legend});
+      return block;
+    }
+    function note(block, text) {
+      if (text) block.append(el('p', 'muted', text));
+    }
+    const equalInputs = time === 'O(n · m)';
+    const curve = growth(equalInputs ? 'O(n²)' : time);
+    const timing = chapter('Time complexity', time, [curve], curve.length
+      ? (equalInputs ? 'Relative growth · n = m = 1–12' : 'Relative growth · n = 1–12') : 'No single-variable curve');
+    note(timing, estimate ? estimate.conditions : 'Automatic estimate · ' + result.decision.label);
+    for (const assumption of estimate?.assumptions || []) note(timing, assumption);
+    const memory = [growth(space?.output), growth(space?.auxiliary)];
+    const storage = chapter('Space complexity', space ? 'Output ' + space.output + ' · Auxiliary ' + space.auxiliary
+      : 'Space bound unavailable', memory, memory.some(row => row.length)
+      ? 'Mint output · violet auxiliary · each scaled to its peak' : 'No single-variable curve');
+    note(storage, space?.conditions);
+    function markers(items) {
+      const count = Math.min(12, items.length);
+      const start = Math.floor((12-count)/2);
+      return [Array.from({length:12}, (_, i) => i >= start && i < start + count ? .48 : 0)];
+    }
+    function line(block, item, text) {
+      const row = el('div', 'tour-line');
+      row.append(button('Line ' + item.line, () => jumpToLine(item.line), 'ghost line-link'), el('span','',text));
+      block.append(row);
+    }
+    const costs = chapter('Bottlenecks', work.length ? 'Time by operation' : 'No line-level time bound',
+      markers(work), work.length ? 'One column per operation · first 12' : 'No operations mapped');
+    for (const item of work) line(costs, item, item.detail + ' · ' + item.bound);
+    const fixes = result.findings;
+    const ideas = chapter('Optimizations', fixes.length ? 'Suggested changes' : 'No optimization rules matched',
+      markers(fixes), fixes.length ? 'One column per suggestion · first 12' : 'No suggestions mapped');
+    for (const item of fixes) {
+      line(ideas, item, item.title);
+      note(ideas, item.before + ' → ' + item.after + '. ' + item.action);
+      note(ideas, item.condition);
+      note(ideas, item.tradeoff);
+    }
+    schedule();
+  }
+
+  function draw() {
+    frame = null;
+    if (!visible || !slides.length || document.hidden || !canvas.offsetWidth) return;
+    layout ||= canvasContext(canvas);
+    if (!layout) return;
+    const {ctx,width,height} = layout;
+    const centers = slides.map(({block}) => {
+      const rect = block.getBoundingClientRect();
+      return rect.top + rect.height/2;
+    });
+    const focus = innerWidth <= 660 ? Math.max(innerHeight * .6, 270) : innerHeight * .52;
+    let index = 0;
+    while (index < slides.length-1 && centers[index+1] <= focus) index++;
+    const next = Math.min(index+1, slides.length-1);
+    const t = next === index ? 0 : Math.max(0,(focus-centers[index])/(centers[next]-centers[index]));
+    const mix = reduced.matches ? Math.round(t) : t*t*(3-2*t);
+    const active = mix < .5 ? index : next;
+    if (tour.dataset.stage !== String(active) || caption.textContent !== slides[active].legend) {
+      tour.dataset.stage = active;
+      caption.textContent = slides[active].legend;
+      tour.querySelector('h3').textContent = slides[active].title;
+      slides.forEach(({block}, i) => block.classList.toggle('current', i === active));
+    }
+    ctx.clearRect(0,0,width,height);
+    const unit = Math.min(width/16,height/9);
+    const angle = -.32 + .19*(index+mix);
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    function project(x,y,z) {
+      return [width/2 + unit*(x*cos-z*sin), height*.72 + unit*((z*cos+x*sin)*.48-y)];
+    }
+    function face(points, color) {
+      ctx.beginPath();
+      for (const p of points) ctx.lineTo(...project(...p));
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = '#b2ddff33';
+      ctx.stroke();
+    }
+    const tones = [191,158,26,267];
+    for (let row = 0; row < 2; row++) {
+      for (let i = 0; i < 12; i++) {
+        const column = sin > 0 ? i : 11-i;
+        const x = column - 5.9;
+        const z = row*1.7 - 1.2;
+        const value = stage => slides[stage].series[row]?.[column] || 0;
+        const h = 4.5*((1-mix)*value(index)+mix*value(next));
+        const hue = row ? 258 : tones[index]*(1-mix)+tones[next]*mix;
+        const side = sin > 0 ? x+.8 : x;
+        if (h) {
+          face([[side,0,z],[side,h,z],[side,h,z+.8],[side,0,z+.8]], `hsl(${hue} 60% 35%)`);
+          face([[x,0,z+.8],[x,h,z+.8],[x+.8,h,z+.8],[x+.8,0,z+.8]], `hsl(${hue} 74% 51%)`);
+        }
+        face([[x,h,z],[x+.8,h,z],[x+.8,h,z+.8],[x,h,z+.8]], h ? `hsl(${hue} 93% 78%)` : '#233551');
+      }
+    }
+  }
+  function schedule() {
+    if (visible && frame == null) frame = requestAnimationFrame(draw);
+  }
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    schedule();
+  }).observe(tour);
+  new ResizeObserver(() => { layout = null; schedule(); }).observe(canvas);
+  window.addEventListener('scroll', schedule, {passive:true});
+  document.addEventListener('visibilitychange', schedule);
+  reduced.addEventListener('change', schedule);
+  return build;
+}
+const renderTour = createResultsTour();
+
 function renderReport() {
   const snapshot = state.report;
+  renderTour(snapshot?.result);
   $('copy-report').disabled = !snapshot;
   $('export-report').disabled = !snapshot;
   $('details-summary').textContent = snapshot
