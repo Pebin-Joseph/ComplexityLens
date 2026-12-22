@@ -247,6 +247,7 @@ function renderPrediction() {
   const title = el('div');
   title.append(el('div', 'big-o', model.label), el('div', 'score-name', model.name));
   const stat = el('div', 'score-stat', percent(model.score));
+  stat.style.setProperty('--vote', percent(model.score));
   stat.append(el('small', '', adapted ? 'Neighbor vote share' : 'Top class score'));
   lead.append(title, stat);
   const controls = el('div', 'model-control');
@@ -573,45 +574,36 @@ function drawHero() {
   const layout = canvasContext($('hero-art'));
   if (!layout) return;
   const { ctx, width, height } = layout;
-  const fade = ctx.createLinearGradient(0, 0, width, 0);
-  fade.addColorStop(0, '#c4aaff00');
-  fade.addColorStop(.28, '#c4aaff18');
-  fade.addColorStop(1, '#c4aaff55');
-  ctx.strokeStyle = fade;
-  for (let x = 12; x < width; x += 29) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
-  }
-  for (let y = 19; y < height; y += 29) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
-  }
-  const trace = (power, amplitude, base, opacity, weight) => {
-    const slope = ctx.createLinearGradient(width * .04, 0, width * .93, 0);
-    slope.addColorStop(0, '#8c63e700');
-    slope.addColorStop(.4, 'rgba(158,113,247,' + opacity * .55 + ')');
-    slope.addColorStop(1, 'rgba(226,199,255,' + opacity + ')');
-    ctx.strokeStyle = slope;
-    ctx.lineWidth = weight;
+  const glow = ctx.createLinearGradient(0, 0, width, 0);
+  glow.addColorStop(0, '#8573ff00');
+  glow.addColorStop(.29, '#9482ff');
+  glow.addColorStop(.65, '#4aabff');
+  glow.addColorStop(1, '#54ffe8');
+  ctx.strokeStyle = glow;
+  ctx.fillStyle = glow;
+  // Project successive cross-sections of a rippled surface.
+  for (let row = 0; row < 54; row++) {
+    const depth = row / 53;
     ctx.beginPath();
-    for (let i = 0; i <= 100; i++) {
-      const t = i / 100;
-      const x = width * (.05 + .90 * t);
-      const y = height * (base - amplitude * Math.pow(t, power));
-      if (!i) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    for (let col = 0; col <= 160; col++) {
+      const t = col / 160;
+      const crest = Math.sin(t * 7.8 - depth * 3.4 + .8);
+      const ripple = Math.cos(t * 13 + depth * 2);
+      const y = height * (.34 + depth * .45 + crest * .22 + ripple * .085 - t * .16);
+      const x = width * t;
+      if (col === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+      if (col % 4 === 0) {
+        ctx.globalAlpha = .45 + .48 * Math.pow(1 - depth, 2);
+        ctx.fillRect(x, y, 1.45, 1.45);
+      }
     }
+    ctx.globalAlpha = .14 + .38 * Math.pow(Math.cos(depth * 6), 4);
+    ctx.lineWidth = .8;
     ctx.stroke();
-  };
-  trace(2.9, .70, .90, 1, 2.35);
-  trace(2.15, .50, .92, .66, 1.4);
-  trace(1.1, .28, .93, .46, 1.2);
-  trace(.62, .155, .95, .30, 1);
-  for (const t of [.48, .66, .82, .95]) {
-    const x = width * (.05 + .90 * t);
-    const y = height * (.90 - .70 * Math.pow(t, 2.9));
-    ctx.fillStyle = '#dfc1ff29'; ctx.beginPath(); ctx.arc(x, y, 7, 0, 2 * Math.PI); ctx.fill();
-    ctx.fillStyle = '#f0ddff'; ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 2 * Math.PI); ctx.fill();
   }
+  ctx.globalAlpha = 1;
 }
-
 const CURVES = [
   { label: 'O(1)', color: '#756491', f: () => 1 },
   { label: 'O(log n)', color: '#1d907d', f: n => Math.log2(n) },
@@ -677,15 +669,15 @@ function renderGrowth() {
   const step = Math.max(1, Math.ceil(power / 6));
   for (let p = 0; p <= power; p += step) {
     const heightAt = y(10 ** p);
-    ctx.strokeStyle = '#ebe6f2'; ctx.lineWidth = 1;
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--rule'); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(left, heightAt); ctx.lineTo(right, heightAt); ctx.stroke();
-    ctx.fillStyle = '#6e637d'; ctx.fillText(p <= 3 ? count(10 ** p) : '10^' + p, left - 7, heightAt);
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--muted'); ctx.fillText(p <= 3 ? count(10 ** p) : '10^' + p, left - 7, heightAt);
   }
   ctx.textAlign = 'center';
   for (const tick of [...new Set([1, Math.round(n / 4), Math.round(n / 2), Math.round(n * .75), n])]) {
-    ctx.strokeStyle = '#f0ecf6'; ctx.lineWidth = 1;
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--rule'); ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(x(tick), top); ctx.lineTo(x(tick), bottom); ctx.stroke();
-    ctx.fillStyle = '#6e637d'; ctx.fillText(String(tick), x(tick), bottom + 13);
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--muted'); ctx.fillText(String(tick), x(tick), bottom + 13);
   }
   for (const curve of curves) {
     ctx.strokeStyle = curve.color;
@@ -921,6 +913,30 @@ function route() {
   window.scrollTo(0, 0);
 }
 
+const navigationIcons = ['\uE943', '\uE8FD', '\uE8F1', '\uE9D2', '\uE950', '\uE8AB', '\uE82D'];
+document.querySelectorAll('[data-route]').forEach((item, index) => {
+  item.title = ROUTES[item.dataset.route];
+  item.setAttribute('aria-label', item.title);
+  item.querySelector('.nav-icon').textContent = navigationIcons[index];
+});
+$('collapse').onclick = () => {
+  const compact = document.body.classList.toggle('compact');
+  $('collapse').setAttribute('aria-expanded', String(!compact));
+  refreshCharts();
+};
+function refreshCharts() {
+  if (state.page === 'analyzer') requestAnimationFrame(drawHero);
+  if (state.page === 'growth') requestAnimationFrame(renderGrowth);
+}
+$('theme').onclick = () => {
+  const light = document.documentElement.dataset.theme === 'night';
+  document.documentElement.dataset.theme = light ? 'light' : 'night';
+  $('theme').textContent = light ? '\uE708' : '\uE706';
+  $('theme').title = light ? 'Switch to dark mode' : 'Switch to light mode';
+  $('theme').setAttribute('aria-label', $('theme').title);
+  refreshCharts();
+};
+
 for (const example of EXAMPLES) {
   const option = el('option', '', example.name);
   option.value = example.id;
@@ -1033,6 +1049,12 @@ $('open-commands').addEventListener('click', () => {
 });
 $('close-commands').addEventListener('click', () => commandMenu.close());
 commandSearch.addEventListener('input', renderCommands);
+$('command-items').addEventListener('keydown', event => {
+  if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === 'ArrowDown' ? event.target.nextElementSibling : event.target.previousElementSibling;
+  (next || commandSearch).focus();
+});
 commandSearch.addEventListener('keydown', event => {
   const first = $('command-items').querySelector('button');
   if (!first) return;

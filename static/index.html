@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="night">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -35,19 +35,20 @@
     </aside>
     <main id="main" tabindex="-1">
       <header class="topbar">
-        <div class="breadcrumb"><span>Workbench</span><span class="slash">/</span><strong id="crumb">Analyzer</strong></div>
+        <div class="breadcrumb"><button class="ghost ui-icon" id="collapse" title="Toggle navigation" aria-label="Toggle navigation" aria-expanded="true">&#xE700;</button><span>Workbench</span><span class="slash">/</span><strong id="crumb">Analyzer</strong></div>
+        <button class="ghost ui-icon" id="theme" title="Switch to light mode" aria-label="Switch to light mode">&#xE706;</button>
         <div class="top-actions"><span class="local-state" id="local-state"><i></i> Checking model</span><button class="button button-small command-trigger" id="open-commands"><span class="ui-icon" aria-hidden="true">&#xE721;</span> Commands <kbd>Ctrl K</kbd></button></div>
       </header>
       <div class="content">
         <section id="page-analyzer" class="page">
           <section class="hero" aria-labelledby="hero-title">
             <div class="hero-copy">
-              <div class="hero-kicker"><i></i> PYTHON PERFORMANCE WORKBENCH</div>
-              <h1 id="hero-title">See how your code scales.</h1>
-              <p>Estimate time complexity and trace the code behind the result.</p>
+              <div class="hero-kicker"><i></i> CODEBERT + AST</div>
+              <h1 id="hero-title">Complexity analyzer</h1>
+              <p>Explore how your Python code scales with input size.</p>
             </div>
             <canvas id="hero-art" class="hero-art" aria-hidden="true"></canvas>
-            <div class="hero-axis" aria-hidden="true"><span>INPUT SIZE</span><b>n →</b></div>
+            <a class="hero-axis" href="#growth">Explore growth ↗</a>
           </section>
           <div class="section-heading">
             <div><h2>Workspace</h2></div>
