@@ -403,3 +403,58 @@
     .score-hero { padding:12px; }
   }
 }
+
+:root[data-theme=night] :is(#page-growth, #page-models) {
+  --research-inset:clamp(13px, 1.55vw, 22px);
+  --research-gap:clamp(12px, 1.45vw, 22px);
+  --research-focus:#b6d6ff;
+  gap:var(--research-gap);
+
+  .page-intro h1 { font-weight:650; letter-spacing:-.041em; }
+  .eyebrow { color:#c7cbd3; letter-spacing:1.25px; }
+  .page-intro p, .card-heading p { color:#c1c1cb; }
+  .card-heading { align-items:center; padding-inline:var(--research-inset); }
+  .card-heading h3, .growth-control h3 {
+    font-size:16px; font-weight:650; letter-spacing:-.018em;
+  }
+  .button { font-weight:600; }
+  :is(button, select, input, a, summary, [tabindex]):focus-visible {
+    outline:2px solid var(--research-focus);
+    outline-offset:2px;
+  }
+  th { color:#e3e3ec; }
+  td, output, .range-labels, .stat b, .prob-value { font-variant-numeric:tabular-nums; }
+  tbody tr:not(:last-child) :is(th,td) { border-bottom-color:#393941; }
+  .table-wrap { padding-inline:var(--research-inset); }
+  @media(max-width:520px) {
+    .card-heading { flex-wrap:wrap; }
+  }
+}
+
+:root[data-theme=night] #page-growth {
+  .growth-grid { gap:var(--research-gap); }
+  .growth-control { padding:var(--research-inset); }
+  .growth-control h3 { margin:0; }
+  .growth-control .range-labels { margin-bottom:18px; color:#c4c5cf; }
+  .growth-control output { margin-block:5px; font-weight:650; }
+  .growth-chart canvas {
+    width:calc(100% - 2 * var(--research-inset));
+    margin-inline:var(--research-inset);
+  }
+  #growth-checks { margin-top:8px; }
+  #growth-checks label { gap:9px; color:#dedee6; padding:3px 0; }
+  #orbit-tools, .chart-legend { padding-inline:var(--research-inset); }
+  #orbit-tools span, .chart-legend { color:#c4c5cf; }
+}
+
+:root[data-theme=night] #page-models {
+  .eval-grid { gap:var(--research-gap); }
+  .stat { padding:var(--research-inset); }
+  .stat small { color:#c4c5cf; font-size:12px; }
+  .stat b { margin-top:3px; font-weight:650; letter-spacing:-.025em; }
+  .model-bars, .model-takeaway, .eval-errors { padding-inline:var(--research-inset); }
+  .model-takeaway, .eval-errors p { color:#c4c5cf; line-height:1.55; }
+  .model-bar .prob-value { color:#ebf1fc; text-align:right; }
+  .confusion-table td { color:#f5f5fa; border:2px solid var(--white); }
+  .confusion-table .diag { color:white; font-weight:750; }
+}
