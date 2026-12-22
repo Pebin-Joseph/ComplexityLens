@@ -481,17 +481,22 @@ function renderPrediction(autoplay = false) {
   controls.append(el('span', '', 'Class scores'), choices);
   const rows = el('div', 'probabilities');
   (adapted ? model.labels : result.labels).forEach((label, index) => rows.append(scoreBar(label, model.probabilities[index], model.index === index)));
-  target.replaceChildren(lead, controls, rows);
+  const results = el('div', 'result-summary');
+  const scores = el('section', 'result-scores');
+  scores.setAttribute('aria-label', 'Model scores');
+  scores.append(controls, rows);
+  results.append(lead);
+  target.replaceChildren(results, scores);
   if (automatic && result.contest_evidence && !structuralReview && !conditional) {
     const evidence = result.contest_evidence;
     title.replaceChildren(el('div', 'big-o', evidence.label), el('div', 'score-name', 'Static contest estimate'));
     stat.hidden = true;
     controls.firstChild.textContent = 'Original model scores';
-    target.insertBefore(el('p', 'score-reference', evidence.reason), controls);
+    results.append(el('p', 'score-reference', evidence.reason));
   }
   core.update(title.firstChild.textContent);
 
-  if (automatic) target.append(el('p', 'score-reference', adapted
+  if (automatic) scores.append(el('p', 'score-reference', adapted
     ? 'Closest training pattern · ' + model.family + '. Votes measure similarity among classroom examples.'
     : 'Auto used the ' + (model.route || 'hybrid model').toLowerCase() + ' for this snippet.'));
   if (result.ensemble) {
@@ -501,14 +506,14 @@ function renderPrediction(autoplay = false) {
       el('p', '', 'Average class score ' + percent(e.score) + '. ' + e.agreement + ' of 3 branches chose this class.' +
         (e.threshold === undefined ? '' : ' Review threshold ' + percent(e.threshold, 2) + '.')),
       link('Explore accuracy and coverage →', '#models'));
-    target.append(note);
+    scores.append(note);
   }
   if (result.symbolic && !structuralReview && !conditional) {
     const staticReadout = el('div', 'static-readout');
     const text = el('div');
     text.append(el('span', '', 'Static upper bound'), el('small', '', 'Recognized patterns · see AST evidence'));
     staticReadout.append(text, el('strong', '', result.symbolic.bound));
-    target.prepend(staticReadout);
+    results.append(staticReadout);
   }
   const explanation = explainEstimate(structuralReview ? null : result.symbolic,
     automatic && result.contest_evidence ? result.contest : model);
@@ -516,19 +521,19 @@ function renderPrediction(autoplay = false) {
   const heading = explanation.querySelector('h4');
   reasoning.append(el('summary', '', heading.textContent), explanation);
   heading.remove();
-  lead.after(reasoning);
-  if (result.symbolic && !structuralReview) lead.after(costBreakdown(result.symbolic));
-  if (result.symbolic && !structuralReview) appendWalkthrough(lead, result.symbolic, report.code, true);
+  results.append(reasoning);
+  if (result.symbolic && !structuralReview) results.append(costBreakdown(result.symbolic));
+  if (result.symbolic && !structuralReview) appendWalkthrough(results, result.symbolic, report.code);
   if (structuralReview) {
     const panel = el('div', 'estimate-explanation');
     appendReview(panel, result.review);
     lead.after(panel);
   }
-  if (result.token_ast) target.append(el('p', 'score-reference', 'Token + AST model · ' + result.token_ast));
+  if (result.token_ast) scores.append(el('p', 'score-reference', 'Token + AST model · ' + result.token_ast));
   if (report.sample) {
     const reference = el('p', 'score-reference');
     reference.append(el('span', '', 'Worked example'), el('strong', '', report.sample.cost));
-    target.append(reference);
+    results.append(reference);
   }
   if (lowScore && !(automatic && result.contest_evidence)) {
     const ensembleNote = automatic && !adapted && result.ensemble?.review
@@ -536,10 +541,10 @@ function renderPrediction(autoplay = false) {
       : '';
     const warning = el('p', 'score-warning', 'Low model certainty.' + ensembleNote + ' Review the analysis evidence.');
     warning.setAttribute('role', 'note');
-    lead.after(warning);
+    results.insertBefore(warning, lead.nextSibling);
   }
-  if (result.trace) lead.after(analysisFilm(result.trace, title.firstChild.textContent, autoplay));
-  if (model.label === 'NP-hard*') target.append(el('p', 'score-warning', 'NP-hard* names a benchmark category. It does not prove hardness.'));
+  if (result.trace) reasoning.after(analysisFilm(result.trace, title.firstChild.textContent, autoplay));
+  if (model.label === 'NP-hard*') scores.append(el('p', 'score-warning', 'NP-hard* names a benchmark category. It does not prove hardness.'));
 }
 
 function appendReview(panel, reasons) {

@@ -16,18 +16,21 @@
   <div class="shell">
     <aside class="rail" aria-label="Workbench navigation">
       <a class="brand" href="#analyzer" aria-label="ComplexityLens home"><span class="brand-icon" aria-hidden="true"><i></i></span><span>Complexity<span class="brand-accent">Lens</span></span></a>
-      <div class="nav-caption">WORKBENCH</div>
-      <nav class="nav-list">
+      <div class="nav-caption">ANALYZE</div>
+      <nav class="nav-list" aria-label="Analyze">
         <a data-route="analyzer" href="#analyzer"><span class="nav-icon" aria-hidden="true">⌘</span> Analyzer</a>
         <a data-route="functions" href="#functions"><span class="nav-icon" aria-hidden="true">ƒ</span> Function explorer</a>
+        <a data-route="experiments" href="#experiments"><span class="nav-icon" aria-hidden="true">⇄</span> Experiment lab</a>
+      </nav>
+      <div class="nav-caption second">LEARN</div>
+      <nav class="nav-list" aria-label="Learn">
         <a data-route="examples" href="#examples"><span class="nav-icon" aria-hidden="true">▤</span> Example library</a>
         <a data-route="growth" href="#growth"><span class="nav-icon" aria-hidden="true">↗</span> Growth explorer</a>
-      </nav>
-      <div class="nav-caption second">RESEARCH</div>
-      <nav class="nav-list">
-        <a data-route="models" href="#models"><span class="nav-icon" aria-hidden="true">◈</span> Model lab</a>
-        <a data-route="experiments" href="#experiments"><span class="nav-icon" aria-hidden="true">⇄</span> Experiment lab</a>
         <a data-route="guide" href="#guide"><span class="nav-icon" aria-hidden="true">ⓘ</span> Project guide</a>
+      </nav>
+      <div class="nav-caption second">EVALUATE</div>
+      <nav class="nav-list" aria-label="Evaluate">
+        <a data-route="models" href="#models"><span class="nav-icon" aria-hidden="true">◈</span> Model lab</a>
       </nav>
       <div class="rail-bottom">
         <span class="rail-chip"><i></i> On-device inference</span>
@@ -123,8 +126,8 @@
 
         <section id="page-guide" class="page" hidden>
           <div class="page-intro"><span class="eyebrow">DEEP LEARNING PBL</span><h1>Project guide</h1><p>How the predictor works and how to present the experiment.</p></div>
-          <section class="card guide-pipeline"><div class="card-heading"><div><h3>From source code to prediction</h3><p>One Python input, two representations, three trained classifiers.</p></div></div><div class="pipeline"><div><small>INPUT</small><b>Python source</b><span>Text and syntax validation</span></div><span aria-hidden="true">→</span><div><small>ENCODE</small><b>CodeBERT + AST</b><span>768 learned dimensions · 45 structural features</span></div><span aria-hidden="true">→</span><div><small>FUSE</small><b>Two hidden layers</b><span>Concatenation · 96 → 48 units</span></div><span aria-hidden="true">→</span><div><small>PREDICT</small><b>7 class scores</b><span>Temperature scaled on validation</span></div></div></section>
           <div class="guide-grid"><section class="card guide-copy"><h3>A four-minute demo</h3><ol><li>Analyze <a href="#example-membership">Repeated membership</a> and select its source line from the evidence.</li><li>Open <strong>Optimizations</strong> and discuss the set conversion conditions and extra memory.</li><li>Compare <a href="#example-fixed">Fixed inner bound</a> with <a href="#example-pairs">Nested pair search</a>. Explain the growth difference.</li><li>Open the <a href="#models">Model lab</a>. Compare macro-F1 and explain one frequent error on unseen problems.</li></ol></section><section class="card guide-copy"><h3>Interpret the result</h3><ul><li>Each head estimates a dataset category from code. Scores can be wrong on shorter snippets and unfamiliar patterns.</li><li>Line-level evidence and optimization rules come from the syntax tree. They show what the parser observed.</li><li>NP-hard* is the dataset’s seventh class. The label does not establish a problem’s hardness or determine its growth curve.</li><li>The app parses Python text locally. Library calls and submitted code are never run.</li></ul></section></div>
+          <section class="card guide-pipeline"><div class="card-heading"><div><h3>From source code to prediction</h3><p>One Python input, two representations, three trained classifiers.</p></div></div><div class="pipeline"><div><small>INPUT</small><b>Python source</b><span>Text and syntax validation</span></div><span aria-hidden="true">→</span><div><small>ENCODE</small><b>CodeBERT + AST</b><span>768 learned dimensions · 45 structural features</span></div><span aria-hidden="true">→</span><div><small>FUSE</small><b>Two hidden layers</b><span>Concatenation · 96 → 48 units</span></div><span aria-hidden="true">→</span><div><small>PREDICT</small><b>7 class scores</b><span>Temperature scaled on validation</span></div></div></section>
           <section class="card guide-copy"><h3>Research references</h3><ul><li><a href="https://aclanthology.org/2025.findings-emnlp.1069/" target="_blank" rel="noopener noreferrer">CodeComplex · Baik et al., Findings of EMNLP 2025 ↗</a></li><li><a href="https://aclanthology.org/2020.findings-emnlp.139/" target="_blank" rel="noopener noreferrer">CodeBERT · Feng et al., Findings of EMNLP 2020 ↗</a></li><li><a href="https://docs.python.org/3/library/ast.html" target="_blank" rel="noopener noreferrer">Python abstract syntax trees ↗</a></li></ul></section>
         </section>
         <section id="page-functions" class="page" hidden>

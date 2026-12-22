@@ -605,3 +605,7 @@
   padding:7px 10px; border:1px solid var(--rule); border-radius:7px;
   background:var(--white); color:var(--ink); font-size:12px; line-height:1.45;
 }
+
+.result-summary > * + * { margin-top:10px; }
+.result-scores { margin-top:16px; padding-top:12px; border-top:1px solid var(--rule); }
+.result-scores .model-control { margin-top:0; }
