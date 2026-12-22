@@ -31,7 +31,7 @@ function memory(pid) {
 async function measure() {
   const [exe, profile, port] = process.argv.slice(2);
   const start = performance.now();
-  const child = spawn(exe, ['--data-dir', profile], { stdio: 'ignore', windowsHide: true });
+  const child = spawn(exe, ['--data-dir', profile], { stdio: 'ignore' });
   let ws;
   try {
     const target = await waitFor(async () => {
