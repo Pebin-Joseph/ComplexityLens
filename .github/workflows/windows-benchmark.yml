@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install, measure and uninstall both releases
+      - name: Install, verify the model and uninstall both releases
         run: ./tools/benchmark-releases.ps1
       - uses: actions/upload-artifact@v4
         if: always()
