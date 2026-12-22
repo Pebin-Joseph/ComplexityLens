@@ -186,3 +186,8 @@
   @keyframes enter { from { transform:translateY(4px); opacity:.3; } }
   @keyframes fill-bar { from { transform:scaleX(0); } }
 }
+.assumption-fields { display:flex; flex-wrap:wrap; gap:8px; margin-block:8px; }
+.assumption-fields label { display:grid; gap:4px; flex:1; min-width:130px; }
+.assumption-fields input { width:100%; padding:5px 8px; border:1px solid #52627a; border-radius:5px; background:#10182a; color:#e4edff; }
+#input-assumptions summary { cursor:pointer; font-weight:650; }
+#input-assumptions p { margin:0; max-width:56ch; line-height:1.45; }

@@ -142,6 +142,11 @@ function replaceSource(code, name, sample = null, report = null) {
   state.sample = sample;
   state.report = report;
   state.preview = null;
+  state.assumptionsRevision = (state.assumptionsRevision || 0) + 1;
+  for (const [id, field] of [['fixed-lengths', 'fixed_lengths'], ['callback-costs', 'callback_costs']]) {
+    $(id).value = Object.entries(report?.result.input_assumptions?.[field] || {})
+      .map(([parameter, value]) => parameter + '=' + value).join(', ');
+  }
   $('sample-select').value = sample ? sample.id : '';
   $('editor-title').textContent = name;
   showError('');
@@ -180,6 +185,26 @@ async function connect() {
   return status;
 }
 
+function readAssumptions() {
+  const assumptions = {};
+  for (const [id, field] of [['fixed-lengths', 'fixed_lengths'], ['callback-costs', 'callback_costs']]) {
+    const input = $(id).value.trim();
+    if (!input) continue;
+    const values = new Map();
+    for (const item of input.split(',')) {
+      const parts = item.trim().split('=').map(value => value.trim());
+      const [name, value] = parts;
+      if (parts.length !== 2 || !name || !value || values.has(name)
+          || (field === 'fixed_lengths' && !/^\d+$/.test(value))) {
+        throw new Error('Enter one value per parameter, for example text=4 or key=constant.');
+      }
+      values.set(name, field === 'fixed_lengths' ? Number(value) : value);
+    }
+    assumptions[field] = Object.fromEntries(values);
+  }
+  return Object.keys(assumptions).length ? assumptions : undefined;
+}
+
 async function analyze(options) {
   const preview = options === 'preview';
   if (state.busy) return;
@@ -189,6 +214,14 @@ async function analyze(options) {
     source.focus();
     return;
   }
+  let assumptions;
+  try {
+    assumptions = readAssumptions();
+  } catch (error) {
+    showError(error.message);
+    return;
+  }
+  const assumptionsRevision = state.assumptionsRevision;
   showError('');
   state.report = null;
   state.preview = null;
@@ -198,9 +231,10 @@ async function analyze(options) {
     if (!state.key) await connect();
     const response = await fetch(preview ? '/api/preview' : '/api/analyze', { method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Workbench-Key': state.key },
-      body: JSON.stringify({ source: submitted.code }) });
+      body: JSON.stringify({ source: submitted.code, assumptions }) });
     const result = await response.json();
-    const current = submitted.code === source.value && submitted.name === state.name;
+    const current = submitted.code === source.value && submitted.name === state.name
+      && assumptionsRevision === state.assumptionsRevision;
     if (!response.ok) {
       if (current) {
         showError(result.error || 'Analysis failed.', result.line, result.column);
@@ -213,7 +247,8 @@ async function analyze(options) {
       if (current) state.preview = result;
       return;
     }
-    state.history = [report, ...state.history.filter(item => item.code !== report.code)].slice(0, 6);
+    state.history = [report, ...state.history.filter(item => item.code !== report.code ||
+      JSON.stringify(item.result.input_assumptions || {}) !== JSON.stringify(result.input_assumptions || {}))].slice(0, 6);
     if (current) state.report = report;
     renderReport();
   } catch (error) {
@@ -247,6 +282,7 @@ function renderPrediction() {
     panel.append(el('h4', '', needsReview ? 'Review suggested'
       : symbolic ? 'Conditional upper bound · ' + symbolic.bound : 'Static bound unavailable'));
     if (symbolic && !needsReview) {
+      for (const assumption of symbolic.assumptions || []) panel.append(el('p', '', assumption));
       for (const [symbol, input] of Object.entries(symbolic.inputs)) panel.append(el('p', '', symbol + ' = ' + input));
       panel.append(el('p', '', symbolic.conditions));
     }
@@ -272,19 +308,24 @@ function renderPrediction() {
   const automatic = state.mode === 'auto';
   const adapted = automatic && result.classroom;
   const model = automatic ? autoModel(result) : result.models[state.mode];
-  const supportedEstimate = automatic && (result.symbolic || result.contest_evidence);
-  const lowScore = model.score < .55 || model.gap < .15 || (automatic && result.ensemble?.review);
+  const lowScore = model.score < .55 || model.gap < .15 || (automatic && !adapted && result.ensemble?.review);
   const structuralReview = Boolean(result.review?.length);
+  const conditional = automatic && result.decision.kind === 'conditional';
   if (automatic) $('model-tag').textContent = adapted ? 'CLASSROOM MODEL' : (model.route || 'Hybrid model').toUpperCase();
   const lead = el('div', 'score-hero');
   const title = el('div');
   title.append(el('div', 'big-o', model.label), el('div', 'score-name', model.name));
-  if (automatic && (structuralReview || (lowScore && !supportedEstimate))) {
+  if (conditional) {
+    $('model-tag').textContent = 'INPUT ASSUMPTIONS';
+    title.replaceChildren(el('div', 'big-o', result.symbolic.bound),
+      el('div', 'score-name', 'Conditional upper bound · Model candidate ' + model.label));
+  } else if (automatic && result.decision.kind === 'review') {
     $('model-tag').textContent = 'REVIEW SUGGESTED';
     title.replaceChildren(el('div', 'big-o', 'Review suggested'),
       el('div', 'score-name', 'Model candidate · ' + model.label));
   }
   const stat = el('div', 'score-stat', percent(model.score));
+  stat.hidden = Boolean(conditional);
   stat.style.setProperty('--vote', percent(model.score));
   stat.append(el('small', '', adapted ? 'Neighbor vote share' : 'Top class score'));
   lead.append(title, stat);
@@ -304,7 +345,7 @@ function renderPrediction() {
   const rows = el('div', 'probabilities');
   (adapted ? model.labels : result.labels).forEach((label, index) => rows.append(scoreBar(label, model.probabilities[index], model.index === index)));
   target.replaceChildren(lead, controls, rows);
-  if (automatic && result.contest_evidence && !structuralReview) {
+  if (automatic && result.contest_evidence && !structuralReview && !conditional) {
     const evidence = result.contest_evidence;
     title.replaceChildren(el('div', 'big-o', evidence.label), el('div', 'score-name', 'Static contest estimate'));
     stat.hidden = true;
@@ -323,7 +364,7 @@ function renderPrediction() {
       link('Explore accuracy and coverage →', '#models'));
     target.append(note);
   }
-  if (result.symbolic && !structuralReview) {
+  if (result.symbolic && !structuralReview && !conditional) {
     const staticReadout = el('div', 'static-readout');
     const text = el('div');
     text.append(el('span', '', 'Static upper bound'), el('small', '', 'Recognized patterns · see AST evidence'));
@@ -349,7 +390,7 @@ function renderPrediction() {
     target.append(reference);
   }
   if (lowScore && !(automatic && result.contest_evidence)) {
-    const ensembleNote = automatic && result.ensemble?.review
+    const ensembleNote = automatic && !adapted && result.ensemble?.review
       ? ' The ensemble’s top score is ' + percent(result.ensemble.score) + ', below its review threshold.'
       : '';
     const warning = el('p', 'score-warning', 'Low model certainty.' + ensembleNote + ' Review the analysis evidence.');
@@ -373,8 +414,7 @@ function autoModel(result) {
 }
 
 function autoEstimate(result) {
-  const model = autoModel(result);
-  return result.review?.length ? {...model, label: 'Review suggested'} : model;
+  return {...autoModel(result), label: result.decision.label};
 }
 
 function explainEstimate(estimate, model) {
@@ -393,6 +433,7 @@ function explainEstimate(estimate, model) {
       estimate.bound + ' from the operations below. Model scores do not measure the strength of that derivation.'));
   if (dimensions.length) panel.append(el('p', '', dimensions.map(([symbol, input]) => symbol + ' = ' + input).join(' · ')));
   if (dimensions.length > 1) panel.append(el('p', '', 'This bound uses independent input sizes.'));
+  for (const assumption of estimate.assumptions || []) panel.append(el('p', '', assumption));
   const evidence = el('ul', 'estimate-steps');
   for (const step of estimate.steps) {
     const row = el('li', 'static-step');
@@ -566,6 +607,7 @@ function markdown(report) {
     const estimate = result.symbolic;
     lines.push('', '## Static upper bound', '', estimate.bound, '', estimate.conditions);
     for (const [symbol, input] of Object.entries(estimate.inputs)) lines.push('- ' + symbol + ' = ' + input);
+    for (const assumption of estimate.assumptions || []) lines.push('- ' + assumption);
     for (const step of estimate.steps) lines.push('- Line ' + step.line + '. ' + step.detail);
   }
   lines.push('', '## AST evidence', '');
@@ -1090,6 +1132,12 @@ document.addEventListener('keydown', event => {
 });
 $('analyze').addEventListener('click', analyze);
 $('quick-check').addEventListener('click', () => analyze('preview'));
+for (const id of ['fixed-lengths', 'callback-costs']) $(id).addEventListener('input', () => {
+  state.assumptionsRevision = (state.assumptionsRevision || 0) + 1;
+  state.report = state.preview = null;
+  showError('');
+  renderReport();
+});
 const commandMenu = $('command-menu');
 const commandSearch = $('command-search');
 const commands = [

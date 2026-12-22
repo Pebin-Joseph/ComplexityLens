@@ -64,6 +64,14 @@
               </div>
               <div class="editor-bottom"><span><b>Python 3</b><i></i><span id="source-size"></span></span><span id="draft-status">UTF-8</span></div>
               <div class="editor-compare"><button type="button" class="button button-small" id="save-baseline">Save baseline</button><button type="button" class="button button-small" id="compare-baseline" disabled>Compare with editor</button><span id="baseline-status" role="status">Save this version, then edit your code.</span></div>
+              <details class="editor-compare" id="input-assumptions">
+                <summary>Input assumptions</summary>
+                <div class="assumption-fields">
+                  <label>Fixed lengths <input id="fixed-lengths" type="text" placeholder="text=4" spellcheck="false"></label>
+                  <label>Callback costs <input id="callback-costs" type="text" placeholder="key=constant" spellcheck="false"></label>
+                </div>
+                <p>Separate assignments with commas. Set each callback to <code>constant</code>, <code>unknown</code> to display its per-call cost as a symbol, or the name of a sequence it scans per call.</p>
+              </details>
             </article>
             <article id="prediction-card" class="prediction card" aria-labelledby="prediction-title">
               <div class="card-heading"><div><h3 id="prediction-title">Complexity estimate</h3><p>Worst-case time category</p></div><span class="tag violet" id="model-tag">HYBRID MODEL</span></div>

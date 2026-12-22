@@ -17,6 +17,23 @@ def analyze_structure(code):
 
 
 class WorkbenchTest(unittest.TestCase):
+    def test_input_assumptions_in_quick_check_and_full_analysis(self):
+        lab = Lab(Path(__file__).parent / 'models')
+        source = 'def f(items, visit):\n    for item in items:\n        visit(item)'
+        self.assertTrue(lab.preview(source)['review'])
+        fixed = {'fixed_lengths': {'items': 8}, 'callback_costs': {'visit': 'constant'}}
+        self.assertEqual(lab.preview(source, fixed)['symbolic']['bound'], 'O(1)')
+        self.assertEqual(lab.analyze(source, fixed)['symbolic']['bound'], 'O(1)')
+        unknown = {'callback_costs': {'visit': 'unknown'}}
+        result = lab.analyze(source, unknown)
+        self.assertEqual(result['symbolic']['bound'], 'O(n · T(visit))')
+        self.assertFalse(result['review'])
+        self.assertTrue(lab.analyze(source)['review'])
+        with self.assertRaises(InputError):
+            lab.preview(source, {'fixed_lengths': {'items': True}})
+        with self.assertRaises(InputError):
+            lab.preview(source, {'callback_costs': {'visit': 'missing'}})
+
     def test_review_reasons_for_unknown_callbacks_and_growing_iterables(self):
         cases = {
             'def f(items, transform):\n    apply = transform\n    return [apply(x) for x in items]': 'unknown_callback',

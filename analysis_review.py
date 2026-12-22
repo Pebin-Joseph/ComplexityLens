@@ -17,8 +17,9 @@ class Review(ast.NodeVisitor):
         self.loops = []
         self.rebound = set()
 
-    def record(self, kind, node, detail):
-        self.issues[kind, node.lineno] = dict(kind=kind, line=node.lineno, detail=detail)
+    def record(self, kind, node, detail, parameter=None):
+        self.issues[kind, node.lineno, parameter] = dict(kind=kind, line=node.lineno, detail=detail,
+                                                       parameter=parameter)
 
     def resolve(self, node):
         if isinstance(node, ast.Name):
@@ -125,8 +126,7 @@ class Review(ast.NodeVisitor):
         for name in candidates:
             if name in self.parameters:
                 self.record('unknown_callback', node,
-                            f'The caller supplies {name}. Its running time depends on the function passed in.')
-                break
+                            f'The caller supplies {name}. Its running time depends on the function passed in.', name)
         self.generic_visit(node)
 
     def visit_AugAssign(self, node):

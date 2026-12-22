@@ -181,3 +181,17 @@ All six additional checks and five further holdout kernels passed on both versio
 Auto and Quick check now flag caller-supplied callbacks and list growth during iteration regardless of the model score. In a fresh probe, max(xs, key=key) received an O(n) candidate with a 98% model score. Auto now requests review because the cost depends on the function passed in. A loop mutating an alias of the sequence being enumerated also requests review. The new checks distinguish those cases from iterating over a slice, collecting into a separate list, and supplying a local scalar lambda as a key. The mutation warning describes possible growth without concluding that the loop runs forever.
 
 Quick check and Auto showed both review reasons in the Windows UI. All 43 classroom and 37 AtCoder regression cases kept their expected categories and none triggered the new checks. Dynamically selected callables, complex aliases and custom iterators still require manual analysis.
+
+### Input assumptions and confident errors
+
+Run `python audit_confident_errors.py` to compare the raw learned candidate, Auto without assumptions, and Auto with the declared assumptions. The 12 fresh diagnostic snippets include nine bounded cases and three where a supported time bound is unavailable. A confident wrong prediction is a confident learned headline whose growth class differs from the expected bound. The raw candidate uses a top score of at least 55% and a margin of at least 15 percentage points. Auto also considers its review rules and uses the ensemble review cutoff for contest predictions. We count confident headlines separately when the expected decision is review.
+
+| Measurement | Raw candidate | Auto without assumptions | Auto with assumptions |
+| --- | ---: | ---: | ---: |
+| Expected bounds matched, out of 9 | 5 | 2 | 9 |
+| Confident wrong predictions | 4 | 2 | 0 |
+| Confident headlines among 3 cases requiring review | 3 | 0 | 0 |
+| Review headlines | 0 | 7 | 3 |
+| Bounds derived using supplied assumptions | 0 | 0 | 7 |
+
+All seven assumption cases returned the expected conditional bound in Quick check and full analysis. The cases covered fixed-length scans, a fixed inner loop, and callbacks with constant, symbolic and input-dependent cost. A fixed initial length still triggered review when the loop could grow its input. This small suite measures behavior on the supported patterns. It does not estimate how often arbitrary submissions will be classified correctly. The 43 classroom checks retained their Auto headlines and all 37 AtCoder classifier checks passed.

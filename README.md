@@ -20,6 +20,8 @@ Windows 10 / 11 x64 · Offline analysis · Python 3
 
 **Quick check** shows supported static bounds and source evidence without loading the neural model. **Analyze code** loads CodeBERT on its first use and reuses the model for later runs. Recent identical submissions reuse their full result during the current app session.
 
+Open **Input assumptions** below the editor to add facts about the function's parameters. Enter `text=4` under fixed lengths to analyze a four-character input. Under callback costs, enter `visit=constant` for O(1) work per call, `visit=unknown` to keep the cost as T(visit), or `visit=items` if each call scans the full `items` input. Use commas for multiple entries. Auto labels bounds derived from these facts as conditional and keeps the model's candidate visible. Results assume that callbacks leave collection sizes and loop bounds unchanged.
+
 - **Complexity analyzer** estimates worst-case time complexity with Auto routing and lets you compare the hybrid, CodeBERT and AST-only model scores.
 - **Explainable results** show a conditional static upper bound, assumptions, input dimensions and source-linked AST evidence. Expand the explanation to explore agreement or disagreement with the model.
 - **Optimization guidance** identifies recognized costly patterns and explains the conditions and tradeoffs behind suggested changes.

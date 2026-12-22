@@ -27,7 +27,7 @@ def product(left, right):
 
 
 class Bound:
-    def __init__(self, function):
+    def __init__(self, function, assumptions):
         arguments = function.args
         if function.decorator_list or arguments.vararg or arguments.kwarg or arguments.kwonlyargs or arguments.defaults:
             raise Unsupported
@@ -40,6 +40,10 @@ class Bound:
         self.loop_work = []
         self.nonnegative_indices = set()
         self.assumptions = {}
+        self.fixed_lengths = assumptions.get('fixed_lengths', {})
+        self.callback_costs = assumptions.get('callback_costs', {})
+        self.used_assumptions = {}
+        self.resolved_callbacks = []
         self.steps = []
         self.read_names = set(self.parameters)
         self.body = function.body
@@ -50,6 +54,9 @@ class Bound:
         self.assumptions.setdefault(name, kind)
         if self.assumptions[name] != kind:
             raise Unsupported
+        if kind == 'sequence' and name in self.fixed_lengths:
+            self.used_assumptions[name] = f'len({name}) = {self.fixed_lengths[name]}'
+            return UNIT
         return (((name, False),),)
 
     def size(self, node, *, explicit_sequence=False):
@@ -63,7 +70,7 @@ class Bound:
             if self.loop_work:
                 raise Unsupported
             return self.lists[node.id]
-        if explicit_sequence:
+        if explicit_sequence and node.id not in self.fixed_lengths:
             annotation = self.parameters.get(node.id)
             annotation = annotation.value if isinstance(annotation, ast.Subscript) else annotation
             if call_name(annotation).lower() not in {'list', 'tuple'}:
@@ -105,6 +112,19 @@ class Bound:
         self.steps.append((line, 'Sorting scales with the number of elements in the collection times its logarithm.'))
         return product(extent, tuple(((name, True),) for name in variables))
 
+    def callback(self, name, line):
+        cost = self.callback_costs[name]
+        self.resolved_callbacks.append((line, name))
+        self.steps.append((line, f'Apply the supplied per-call cost of {name}.'))
+        if cost == 'constant':
+            self.used_assumptions[name] = f'{name} takes O(1) per call'
+            return UNIT
+        if cost == 'unknown':
+            self.used_assumptions[name] = f'T({name}) denotes the worst-case cost of one call'
+            return self.term('callback', name)
+        self.used_assumptions[name] = f'{name} takes O(len({cost})) per call'
+        return self.term('sequence', cost)
+
     def expression(self, node):
         if node is None or isinstance(node, ast.Constant):
             return UNIT
@@ -125,14 +145,42 @@ class Bound:
                     parts.append(self.size(operand, explicit_sequence=True))
                     self.steps.append((node.lineno, 'Sequence membership may scan its right-hand operand.'))
             return maximum(*parts)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords and len(node.args) == 1:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in self.callback_costs:
+            if any(isinstance(arg, ast.Starred) for arg in node.args) or any(kw.arg is None for kw in node.keywords):
+                raise Unsupported
+            arguments = [*node.args, *(kw.value for kw in node.keywords)]
+            return maximum(self.callback(node.func.id, node.lineno),
+                           *(self.expression(arg) for arg in arguments))
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'count'
+                and isinstance(node.func.value, ast.Name) and node.func.value.id in self.fixed_lengths
+                and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and not node.keywords):
+            return self.size(node.func.value)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and len(node.args) == 1:
             argument = node.args[0]
             name = node.func.id
+            if (self.callback_costs and name in {'sum', 'min', 'max'} and not node.keywords
+                    and isinstance(argument, ast.GeneratorExp) and len(argument.generators) == 1):
+                clause = argument.generators[0]
+                target = clause.target
+                if clause.is_async or not isinstance(target, ast.Name) or target.id in self.parameters:
+                    raise Unsupported
+                extent = self.loop_extent(clause.iter)
+                original = self.read_names.copy()
+                self.read_names.add(target.id)
+                cost = maximum(self.expression(argument.elt), *(self.expression(test) for test in clause.ifs))
+                self.read_names = original
+                return product(extent, cost)
             argument_cost = self.expression(argument)
-            if name in {'len', 'abs'}:
+            if name in {'len', 'abs'} and not node.keywords:
                 return argument_cost
             if name in {'sum', 'min', 'max', 'sorted'}:
                 extent = self.size(argument)
+                if node.keywords:
+                    key = node.keywords[0].value
+                    if (name == 'sum' or len(node.keywords) != 1 or node.keywords[0].arg != 'key'
+                            or not isinstance(key, ast.Name) or key.id not in self.callback_costs):
+                        raise Unsupported
+                    argument_cost = maximum(argument_cost, product(extent, self.callback(key.id, node.lineno)))
                 if name == 'sorted':
                     return maximum(argument_cost, self.sorting_cost(extent, node.lineno))
                 return maximum(argument_cost, extent)
@@ -257,19 +305,21 @@ class Bound:
         raise Unsupported
 
 
-def estimate(tree: ast.Module) -> dict | None:
+def estimate(tree: ast.Module, assumptions=None) -> dict | None:
     body = [node for node in tree.body if not isinstance(node, ast.Expr) or not isinstance(node.value, ast.Constant)]
     if len(body) != 1 or not isinstance(body[0], ast.FunctionDef):
         return None
     try:
-        analysis = Bound(body[0])
+        analysis = Bound(body[0], assumptions or {})
         cost = analysis.sequence(analysis.body)
     except (Unsupported, RecursionError):
         return None
     named = {name for term in cost for name, _ in term}
-    if len(named) > 4:
+    ordinary = [name for name in analysis.parameters if name in named and analysis.assumptions[name] != 'callback']
+    if len(ordinary) > 4:
         return None
-    symbols = {name: symbol for name, symbol in zip((arg for arg in analysis.parameters if arg in named), 'nmqk')}
+    symbols = dict(zip(ordinary, 'nmqk'))
+    symbols.update({name: f'T({name})' for name in analysis.parameters if name in named and name not in symbols})
     rendered = []
     for term in cost:
         factors = Counter(term)
@@ -281,8 +331,14 @@ def estimate(tree: ast.Module) -> dict | None:
                 factor = ('(' + factor + ')' if logarithm else factor) + {2: '²', 3: '³'}.get(power, '^' + str(power))
             parts.append(factor)
         rendered.append(' · '.join(parts) or '1')
+    conditions = 'Assumes ordinary built-in sequences, positive integer loop bounds where used, and unit-cost scalar operations.'
+    if analysis.resolved_callbacks:
+        conditions += ' Callbacks leave the sizes of traversed collections and loop bounds unchanged.'
     return {'bound': 'O(' + ' + '.join(rendered) + ')',
-            'inputs': {symbol: ('len(' + name + ')' if analysis.assumptions[name] == 'sequence' else name)
+            'inputs': {symbol: ('len(' + name + ')' if analysis.assumptions[name] == 'sequence'
+                               else 'worst-case cost per call' if analysis.assumptions[name] == 'callback' else name)
                        for name, symbol in symbols.items()},
+            'assumptions': list(analysis.used_assumptions.values()),
+            'resolved_callbacks': analysis.resolved_callbacks,
             'steps': [{'line': line, 'detail': detail} for line, detail in sorted(set(analysis.steps))],
-            'conditions': 'Assumes ordinary built-in sequences, positive integer loop bounds where used, and unit-cost scalar operations. The bound covers the recognized control flow.'}
+            'conditions': conditions + ' The bound covers the recognized control flow.'}

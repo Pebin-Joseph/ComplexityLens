@@ -19,6 +19,7 @@ from encoder import Encoder, MAX_TOKENS, REVISION, TokenLimit
 from structure import FEATURES, SCHEMA, extract
 from symbolic import estimate
 from analysis_review import review_reasons
+from presentation import auto_decision
 from contest_cost import routed_cost
 
 ROOT = Path(__file__).resolve().parent
@@ -57,6 +58,34 @@ def parse_source(source: str) -> ast.AST:
     if not tree.body:
         raise InputError('Add at least one Python statement.')
     return tree
+
+
+def static_analysis(tree, assumptions=None):
+    if assumptions is not None and not isinstance(assumptions, dict):
+        raise InputError('Input assumptions must be an object.')
+    assumptions = assumptions or {}
+    fixed = assumptions.get('fixed_lengths', {})
+    callbacks = assumptions.get('callback_costs', {})
+    if (assumptions.keys() - {'fixed_lengths', 'callback_costs'} or not isinstance(fixed, dict)
+            or not isinstance(callbacks, dict)):
+        raise InputError('Expected fixed lengths and callback costs.')
+    if fixed or callbacks:
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+        if len(functions) != 1:
+            raise InputError('Apply input assumptions to one function at a time.')
+        args = functions[0].args
+        names = {arg.arg for arg in args.posonlyargs + args.args}
+        if (fixed.keys() | callbacks.keys()) - names or fixed.keys() & callbacks.keys():
+            raise InputError('Use distinct parameter names from the function for lengths and callback costs.')
+        if any(type(length) is not int or not 0 <= length <= 1_000_000_000 for length in fixed.values()):
+            raise InputError('Fixed lengths must be whole numbers between 0 and 1,000,000,000.')
+        if any(not isinstance(cost, str) or cost not in (names - callbacks.keys()) | {'constant', 'unknown'}
+               for cost in callbacks.values()):
+            raise InputError('Set callback costs to constant, unknown, or the name of a sequence parameter.')
+    bound = estimate(tree, assumptions)
+    resolved = set(bound.pop('resolved_callbacks', ())) if bound else set()
+    review = [issue for issue in review_reasons(tree) if (issue['line'], issue['parameter']) not in resolved]
+    return dict(symbolic=bound, review=review, input_assumptions=assumptions)
 
 
 def function_outline(source, selected_line=None):
@@ -135,18 +164,21 @@ class Lab:
                     self.contest_model = ContestModel(contest_path)
                 self.encoder = Encoder(self.directory)
 
-    def analyze(self, source):
+    def analyze(self, source, assumptions=None):
         start = time.perf_counter()
         if not isinstance(source, str):
             raise InputError('Add a Python snippet to analyze.')
+        interpreted = static_analysis(parse_source(source), assumptions) if assumptions is not None else {}
         result = self.cached_analysis(source)
-        return dict(result, latency_ms=round((time.perf_counter() - start) * 1000, 1))
+        report = dict(result, **interpreted, latency_ms=round((time.perf_counter() - start) * 1000, 1))
+        report['decision'] = auto_decision(report)
+        return report
 
-    def preview(self, source):
+    def preview(self, source, assumptions=None):
         tree = parse_source(source)
         try:
             _, details = extract(tree)
-            return dict(details, symbolic=estimate(tree), review=review_reasons(tree), lines=len(source.splitlines()))
+            return dict(details, **static_analysis(tree, assumptions), lines=len(source.splitlines()))
         except RecursionError as error:
             raise InputError('The syntax tree is too deeply nested. Analyze a smaller function.') from error
 
@@ -193,7 +225,7 @@ class Lab:
         top_class = (classroom or contest)['index']
         reason = routed_cost(tree, top_class, bool(classroom))
         override = dict(label=LABELS[reason[0]], reason=reason[1]) if reason else None
-        return dict(details, models=models, ensemble=consensus, token_ast=token_label, classroom=classroom, contest=contest, contest_evidence=override, labels=LABELS, warnings=WARNINGS, schema=SCHEMA, symbolic=estimate(tree), review=review_reasons(tree),
+        return dict(details, models=models, ensemble=consensus, token_ast=token_label, classroom=classroom, contest=contest, contest_evidence=override, labels=LABELS, warnings=WARNINGS, schema=SCHEMA, **static_analysis(tree),
                     tokens=len(token_ids[0]), token_limit=MAX_TOKENS, lines=len(source.splitlines()))
 
 
@@ -266,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/api/outline':
                 result = function_outline(body.get('source'), body.get('line'))
             elif self.path == '/api/preview':
-                result = self.server.lab.preview(body.get('source'))
+                result = self.server.lab.preview(body.get('source'), body.get('assumptions'))
             elif self.path == '/api/workspace':
                 workspace = getattr(self.server, 'workspace', None)
                 if workspace is None:
@@ -274,7 +306,7 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 result = workspace(body)
             else:
-                result = self.server.lab.analyze(body.get('source'))
+                result = self.server.lab.analyze(body.get('source'), body.get('assumptions'))
         except InputError as error:
             self.send_json(HTTPStatus.UNPROCESSABLE_ENTITY, {'error': str(error), 'line': error.line, 'column': error.column})
         except TokenLimit as error:
