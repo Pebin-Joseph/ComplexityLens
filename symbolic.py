@@ -35,6 +35,10 @@ class Bound:
         if self.parameters.keys() & BUILTINS:
             raise Unsupported
         self.aliases = {}
+        self.lengths = {}
+        self.lists = {}
+        self.loop_work = []
+        self.nonnegative_indices = set()
         self.assumptions = {}
         self.steps = []
         self.read_names = set(self.parameters)
@@ -55,6 +59,10 @@ class Bound:
             raise Unsupported
         if node.id in self.aliases:
             return self.aliases[node.id]
+        if node.id in self.lists:
+            if self.loop_work:
+                raise Unsupported
+            return self.lists[node.id]
         if explicit_sequence:
             annotation = self.parameters.get(node.id)
             annotation = annotation.value if isinstance(annotation, ast.Subscript) else annotation
@@ -72,14 +80,30 @@ class Bound:
             return UNIT
         if len(args) == 3 and (not integer(args[2]) or args[2].value <= 0):
             raise Unsupported
-        if len(args) >= 2 and not integer(args[0]):
+        if len(args) >= 2 and not (integer(args[0]) or self.index_start(args[0])):
             raise Unsupported
         stop = args[0] if len(args) == 1 else args[1]
         if isinstance(stop, ast.Name):
+            if stop.id in self.lengths:
+                return self.lengths[stop.id]
             return self.term('integer', stop.id)
         if isinstance(stop, ast.Call) and isinstance(stop.func, ast.Name) and stop.func.id == 'len' and len(stop.args) == 1 and not stop.keywords:
             return self.size(stop.args[0])
         raise Unsupported
+
+    def index_start(self, node):
+        if isinstance(node, ast.Name):
+            return node.id in self.nonnegative_indices
+        return (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
+                and isinstance(node.left, ast.Name) and node.left.id in self.nonnegative_indices
+                and integer(node.right) and node.right.value >= 0)
+
+    def sorting_cost(self, extent, line):
+        if extent == UNIT:
+            return UNIT
+        variables = {name for term in extent for name, _ in term}
+        self.steps.append((line, 'Sorting scales with the number of elements in the collection times its logarithm.'))
+        return product(extent, tuple(((name, True),) for name in variables))
 
     def expression(self, node):
         if node is None or isinstance(node, ast.Constant):
@@ -109,10 +133,8 @@ class Bound:
                 return argument_cost
             if name in {'sum', 'min', 'max', 'sorted'}:
                 extent = self.size(argument)
-                if name == 'sorted' and extent != UNIT:
-                    variables = [variable for term in extent for variable, _ in term]
-                    self.steps.append((node.lineno, 'Sorting can add an input-size times logarithm term.'))
-                    return maximum(argument_cost, product(extent, tuple(((variable, True),) for variable in variables)))
+                if name == 'sorted':
+                    return maximum(argument_cost, self.sorting_cost(extent, node.lineno))
                 return maximum(argument_cost, extent)
         raise Unsupported
 
@@ -120,22 +142,50 @@ class Bound:
         return maximum(UNIT, *(self.statement(node, depth) for node in body))
 
     def statement(self, node, depth):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            call = node.value
+            method = call.func
+            if (not depth and not call.args and not call.keywords and isinstance(method, ast.Attribute)
+                    and method.attr == 'sort' and isinstance(method.value, ast.Name)
+                    and method.value.id in self.parameters.keys() | self.lists.keys() | self.aliases.keys()):
+                return self.sorting_cost(self.size(method.value), node.lineno)
+            if (isinstance(method, ast.Attribute) and isinstance(method.value, ast.Name)
+                    and method.value.id in self.lists and not call.keywords):
+                name = method.value.id
+                if method.attr == 'append' and len(call.args) == 1:
+                    cost = self.expression(call.args[0])
+                    growth = UNIT
+                    for extent in self.loop_work:
+                        growth = product(growth, extent)
+                    self.lists[name] = maximum(self.lists[name], growth)
+                    self.steps.append((node.lineno, f'Each visit appends at most one element to {name}.'))
+                    return cost
+                raise Unsupported
         if isinstance(node, (ast.Return, ast.Expr)):
             return self.expression(node.value)
         if isinstance(node, ast.Pass):
             return UNIT
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             target = node.targets[0].id
-            if target in self.parameters or target in BUILTINS:
+            if (target in self.parameters or target in BUILTINS or target in self.lengths
+                    or target in self.lists or target in self.nonnegative_indices):
                 raise Unsupported
             cost = self.expression(node.value)
-            if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == 'sorted':
+            if (not depth and target not in self.read_names and isinstance(node.value, ast.List)):
+                # Keep elements scalar so built-in comparisons and appends have the assumed cost.
+                if any(isinstance(item, (ast.List, ast.Tuple)) for item in node.value.elts):
+                    raise Unsupported
+                self.lists[target] = UNIT
+            elif (not depth and target not in self.read_names and isinstance(node.value, ast.Call)
+                  and isinstance(node.value.func, ast.Name) and node.value.func.id == 'len'):
+                self.lengths[target] = self.size(node.value.args[0])
+            elif isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == 'sorted':
                 if depth or target in self.read_names:
                     raise Unsupported
                 self.aliases[target] = self.size(node.value.args[0])
             elif isinstance(node.value, (ast.Name, ast.List, ast.Tuple)) and (
                 isinstance(node.value, (ast.List, ast.Tuple))
-                or node.value.id in self.aliases or node.value.id in self.parameters
+                or node.value.id in self.aliases or node.value.id in self.parameters or node.value.id in self.lists
             ):
                 # A simple assignment from an argument might be numeric. Tracking mutable aliases here
                 # would require type inference, so let the learned branches handle this pattern.
@@ -145,7 +195,9 @@ class Bound:
             self.read_names.add(target)
             return cost
         if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
-            if node.target.id not in self.read_names or node.target.id in self.parameters or node.target.id in self.aliases:
+            if (node.target.id not in self.read_names or node.target.id in self.parameters
+                    or node.target.id in self.aliases or node.target.id in self.lists or node.target.id in self.lengths
+                    or node.target.id in self.nonnegative_indices):
                 raise Unsupported
             return self.expression(node.value)
         if isinstance(node, ast.If):
@@ -159,13 +211,25 @@ class Bound:
             return maximum(test, first, second)
         if isinstance(node, ast.For) and isinstance(node.target, ast.Name) and not node.orelse:
             target = node.target.id
-            if target in self.parameters or target in self.aliases or target in BUILTINS:
+            if (target in self.parameters or target in self.aliases or target in self.lengths
+                    or target in self.lists or target in self.nonnegative_indices or target in BUILTINS):
+                raise Unsupported
+            if isinstance(node.iter, ast.Name) and node.iter.id in self.lists:
                 raise Unsupported
             extent = self.loop_extent(node.iter)
             previous_names = self.read_names.copy()
             self.read_names.add(target)
             self.steps.append((node.lineno, 'Literal loop bound.' if extent == UNIT else 'Multiply work in the loop body by the iteration bound.'))
+            previous_indices = self.nonnegative_indices.copy()
+            if isinstance(node.iter, ast.Call):
+                args = node.iter.args
+                if len(args) == 1 or ((integer(args[0]) and args[0].value >= 0) or self.index_start(args[0])):
+                    if len(args) < 3 or (integer(args[2]) and args[2].value > 0):
+                        self.nonnegative_indices.add(target)
+            self.loop_work.append(extent)
             cost = product(extent, self.sequence(node.body, depth + 1))
+            self.loop_work.pop()
+            self.nonnegative_indices = previous_indices
             self.read_names = previous_names
             if isinstance(node.iter, (ast.List, ast.Tuple)):
                 cost = maximum(cost, self.expression(node.iter))
@@ -184,7 +248,10 @@ class Bound:
             self.steps.append((node.lineno, 'Floor division by a constant gives logarithmically many iterations.'))
             other_statements = [item for item in node.body if item is not updates[0]]
             previous_names = self.read_names.copy()
-            cost = product((((variable, True),),), self.sequence(other_statements, depth + 1))
+            extent = (((variable, True),),)
+            self.loop_work.append(extent)
+            cost = product(extent, self.sequence(other_statements, depth + 1))
+            self.loop_work.pop()
             self.read_names = previous_names
             return cost
         raise Unsupported

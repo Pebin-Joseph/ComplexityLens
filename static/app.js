@@ -269,10 +269,17 @@ function renderPrediction() {
   const automatic = state.mode === 'auto';
   const adapted = automatic && result.classroom;
   const model = automatic ? autoEstimate(result) : result.models[state.mode];
+  const supportedEstimate = automatic && (result.symbolic || result.contest_evidence);
+  const lowScore = model.score < .55 || model.gap < .15 || (automatic && result.ensemble?.review);
   if (automatic) $('model-tag').textContent = adapted ? 'CLASSROOM MODEL' : (model.route || 'Hybrid model').toUpperCase();
   const lead = el('div', 'score-hero');
   const title = el('div');
   title.append(el('div', 'big-o', model.label), el('div', 'score-name', model.name));
+  if (automatic && lowScore && !supportedEstimate) {
+    $('model-tag').textContent = 'REVIEW SUGGESTED';
+    title.replaceChildren(el('div', 'big-o', 'Review suggested'),
+      el('div', 'score-name', 'Model candidate · ' + model.label));
+  }
   const stat = el('div', 'score-stat', percent(model.score));
   stat.style.setProperty('--vote', percent(model.score));
   stat.append(el('small', '', adapted ? 'Neighbor vote share' : 'Top class score'));
@@ -317,22 +324,27 @@ function renderPrediction() {
     const text = el('div');
     text.append(el('span', '', 'Static upper bound'), el('small', '', 'Recognized patterns · see AST evidence'));
     staticReadout.append(text, el('strong', '', result.symbolic.bound));
-    lead.after(staticReadout);
+    target.prepend(staticReadout);
   }
   const explanation = explainEstimate(result.symbolic, automatic && result.contest_evidence ? result.contest : model);
   const reasoning = el('details', 'result-reasoning');
   const heading = explanation.querySelector('h4');
   reasoning.append(el('summary', '', heading.textContent), explanation);
   heading.remove();
-  (target.querySelector('.static-readout') || lead).after(reasoning);
+  lead.after(reasoning);
   if (result.token_ast) target.append(el('p', 'score-reference', 'Token + AST model · ' + result.token_ast));
   if (report.sample) {
     const reference = el('p', 'score-reference');
     reference.append(el('span', '', 'Worked example'), el('strong', '', report.sample.cost));
     target.append(reference);
   }
-  if (model.score < .55 || model.gap < .15) {
-    target.append(el('p', 'score-warning', 'Uncertain estimate. Review the AST evidence and competing classes.'));
+  if (lowScore && !(automatic && result.contest_evidence)) {
+    const ensembleNote = automatic && result.ensemble?.review
+      ? ' The ensemble’s top score is ' + percent(result.ensemble.score) + ', below its review threshold.'
+      : '';
+    const warning = el('p', 'score-warning', 'Low model certainty.' + ensembleNote + ' Review the analysis evidence.');
+    warning.setAttribute('role', 'note');
+    lead.after(warning);
   }
   if (model.label === 'NP-hard*') target.append(el('p', 'score-warning', 'NP-hard* names a benchmark category. It does not prove hardness.'));
 }

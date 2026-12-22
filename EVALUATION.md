@@ -134,6 +134,20 @@ Each head was selected on validation macro-F1, then evaluated on the same 504 he
 
 ## Where the hybrid struggled
 
+The v1.2.0 audit uses small Python probes to check what happens when the classifier's label set or the static analyzer's assumptions are insufficient. The goal is to improve the result users see without retraining. The review behavior uses the existing ensemble operating point, following the idea of accepting fewer predictions when the evidence is weak. [Selective classification paper](https://proceedings.neurips.cc/paper/2017/hash/4a8423d5e91fda00bb7e46540e2b0cf1-Abstract.html)
+
+| Probe | Learned category | Static bound in v1.2.0 |
+| --- | --- | --- |
+| Sort an input list in place | O(n log n) | O(n log n) |
+| Append once per input item and sort the output | O(n log n) | O(n log n) |
+| Build a cross product and sort it | O(1) | O(nm log(nm)) |
+| Collect qualifying pairs from one list and sort them | Existing seven-class estimate | O(n² log n) |
+| Call an unknown function for each item, then sort | O(1), review suggested | No static bound |
+| Append to a list while iterating over it | O(n) | No static bound |
+| Sort using an unknown key function | O(n log n) | No static bound |
+
+The prior release did not derive a static bound for these probes. The cross-product bound is displayed as a sum of equivalent terms in the workbench. Auto places derived bounds above the learned category. When certainty is low and neither static path applies, Auto leads with **Review suggested** and still shows the candidate and scores. Confident errors remain possible for unknown callbacks, custom operators and mutable iteration. These probes distinguish the newly supported cases from those requiring manual analysis. They do not measure an accuracy gain over an independent contest population.
+
 | True category | Predicted category | Test rows |
 | --- | --- | ---: |
 | O(n log n) | O(n) | 32 |

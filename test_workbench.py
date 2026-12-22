@@ -205,6 +205,32 @@ class WorkbenchTest(unittest.TestCase):
                 self.assertEqual(estimate(ast.parse(snippet))['bound'], bound)
         self.assertIsNone(estimate(ast.parse('def uncertain(xs):\n    return unknown(xs)')))
 
+    def test_symbolic_sort_tracks_collection_growth(self):
+        source = """def analyze_pairs(arr):
+    n = len(arr)
+    result = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            total = arr[i] + arr[j]
+            if total % 2 == 0:
+                result.append(total)
+    result.sort()
+    return result
+"""
+        result = estimate(ast.parse(source))
+        self.assertEqual(result['bound'], 'O(n² · log n)')
+        self.assertEqual(result['inputs'], {'n': 'len(arr)'})
+        self.assertEqual(estimate(ast.parse(source.replace('    result.sort()\n', '')))['bound'], 'O(n²)')
+        self.assertEqual(estimate(ast.parse(source.replace('range(i + 1, n)', 'range(8)')))['bound'], 'O(n · log n)')
+        self.assertIsNone(estimate(ast.parse(source.replace('range(n)', 'result'))))
+        self.assertIsNone(estimate(ast.parse(source.replace('    result.sort()', '    result = arr\n    result.sort()'))))
+        self.assertIsNone(estimate(ast.parse(source.replace('            total', '            i = -n\n            total'))))
+
+    def test_sort_without_a_key_uses_the_input_collection_size(self):
+        source = 'def inspect(values):\n    values.sort()\n    return values[-1]'
+        self.assertEqual(estimate(ast.parse(source))['bound'], 'O(n · log n)')
+        self.assertIsNone(estimate(ast.parse(source.replace('.sort()', '.sort(key=helper)'))))
+
 
 if __name__ == '__main__':
     unittest.main()
