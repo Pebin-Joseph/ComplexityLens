@@ -6,7 +6,7 @@
 
 A local complexity workbench combining CodeBERT, Python syntax analysis, and interactive experiments.
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%20v2.0.1-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.1/ComplexityLens-Setup-x64.exe)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20v2.0.2-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.2/ComplexityLens-Setup-x64.exe)
 
 [Installation](#run-the-windows-app) · [Features](#features) · [How it works](#how-it-works) · [Model card](#model-card) · [Research and evaluation](EVALUATION.md)
 
@@ -54,7 +54,7 @@ Python source is encoded by a locally stored CodeBERT model and analyzed as a sy
 
 ## Run the Windows app
 
-Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.1/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
+Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.2/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
 
 ### Windows performance
 
@@ -68,6 +68,19 @@ Three fresh-profile launches of the installed v2.0.0 setup on one Windows PC gav
 | Memory after analysis | 717.6 MiB | 715.8–717.7 MiB |
 
 With all seven curves selected, a 2.5-second scripted rotation averaged 60 animation callbacks per second in WebView2. The chart recorded zero redraws during a 750 ms idle sample after settling. Frame timing varies with hardware and display refresh rate.
+
+### v2.0.2 encoder maintenance
+
+Three successful fresh-profile launches per installed version on the same Windows PC gave these medians. Both versions analyzed the default example. Memory is total private memory across the app and its WebView2 processes, sampled four seconds after each milestone.
+
+| Measurement | v2.0.1 | v2.0.2 |
+| --- | ---: | ---: |
+| Editor ready | 3.56 s | 3.66 s |
+| Idle memory | 275.4 MiB | 275.2 MiB |
+| First full analysis | 1.93 s | 1.81 s |
+| Memory after analysis | 715.6 MiB | 715.1 MiB |
+
+The measurements varied across launches, so these samples do not establish a whole-app speedup or memory reduction. The encoder directly removes a temporary float64 array during pooling. With the bundled model, a mixed-length batch of 5 and 282 tokens produced identical pooled embeddings and avoided a 3.3 MiB temporary allocation.
 
 ### Earlier Windows measurements
 

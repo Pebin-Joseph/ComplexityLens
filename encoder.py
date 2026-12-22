@@ -46,8 +46,15 @@ class Encoder:
         for index, sequence in enumerate(token_ids):
             ids[index, :len(sequence)] = sequence
             mask[index, :len(sequence)] = 1
-        available = {'input_ids': ids, 'attention_mask': mask, 'token_type_ids': np.zeros_like(ids)}
+        available = {'input_ids': ids, 'attention_mask': mask}
+        if 'token_type_ids' in self.inputs:
+            available['token_type_ids'] = np.zeros_like(ids)
         feeds = {name: available[name].astype(np.int32) if kind == 'tensor(int32)' else available[name]
                  for name, kind in self.inputs.items()}
         hidden = self.session.run(['last_hidden_state'], feeds)[0]
-        return ((hidden * mask[:, :, None]).sum(axis=1) / mask.sum(axis=1)[:, None]).astype(np.float32)
+        # Padding is always on the right. Reduce just the valid prefix without
+        # allocating a float64 copy of the entire hidden-state tensor.
+        pooled = np.empty((len(token_ids), hidden.shape[-1]), dtype=np.float32)
+        for index, sequence in enumerate(token_ids):
+            pooled[index] = hidden[index, :len(sequence)].mean(axis=0, dtype=np.float64)
+        return pooled
