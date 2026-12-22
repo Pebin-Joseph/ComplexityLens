@@ -201,3 +201,44 @@
 .work-stages li + li { border-top:1px solid var(--rule); }
 .work-stages strong { color:var(--violet-dark); font:600 10px var(--mono); }
 .work-breakdown > p { margin:0 9px 8px; font-size:11px; }
+.analysis-scene {
+  --scene-accent:#a7ffdd;
+  margin-block:10px;
+  padding:13px;
+  border:1px solid #314356;
+  border-radius:12px;
+  background:radial-gradient(ellipse at 50% 65%, #193a42, #101825 76%);
+  color:#edf7fc;
+}
+.scene-heading { margin:0; font-size:14px; }
+.scene-sample,.scene-status { margin:5px 0 9px; color:#b5ccd7; font-size:11px; }
+.scene-controls { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
+.scene-stage,.scene-tile { color:inherit; background:#152535; border:1px solid #456173; border-radius:7px; }
+.scene-stage { padding:6px 2px; font-size:10.5px; }
+.scene-stage[aria-pressed=true] { color:#132728; background:var(--scene-accent); border-color:var(--scene-accent); font-weight:700; }
+.scene-viewport {
+  perspective:500px; padding:19px 5px 12px; overflow:hidden;
+  background-image:linear-gradient(#85beda16 1px,transparent 1px),linear-gradient(90deg,#85beda16 1px,transparent 1px);
+  background-size:20px 20px;
+  mask-image:linear-gradient(transparent,#000 12%,#000 85%,transparent);
+}
+.scene-board { position:relative; height:106px; transform-style:preserve-3d; transform:rotateX(var(--scene-x, 10deg)) rotateY(var(--scene-y, -7deg)); transition:transform 180ms ease-out; }
+.scene-tile {
+  position:absolute; display:grid; place-content:center; gap:2px; text-align:center;
+  left:var(--tile-x); top:var(--tile-y); width:calc(20% - 5px); height:calc(50% - 6px);
+  transform:translateZ(var(--tile-z)); transition:left 400ms cubic-bezier(.22,.8,.26,1),
+  top 400ms cubic-bezier(.22,.8,.26,1), transform 400ms ease, opacity 220ms ease;
+  transition-delay:var(--tile-delay);
+  box-shadow:0 4px 0 #070c13;
+}
+.scene-tile[data-kept=true] { border-color:#60b5a5; background:#17433f; }
+.scene-tile:hover,.scene-tile:focus-visible { border-color:#d7fff0; }
+.scene-tile[data-visible=false] { opacity:0; pointer-events:none; }
+.scene-operation { font:9px var(--mono); color:#ccdde7; white-space:nowrap; }
+.scene-value { font:700 16px var(--mono); color:var(--scene-accent); }
+.scene-status { color:#e0f2f9; font-variant-numeric:tabular-nums; }
+.scene-source { min-height:26px; font-size:10px; }
+.code-line.scene-line,.line-numbers .scene-line { background:#24555c; box-shadow:inset 2px 0 #80f4ce; }
+@media(prefers-reduced-motion:reduce) {
+  .scene-board,.scene-tile { transition:none; transform:none; }
+}

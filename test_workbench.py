@@ -256,6 +256,8 @@ class WorkbenchTest(unittest.TestCase):
         result = estimate(ast.parse(source))
         self.assertEqual(result['bound'], 'O(n² · log n)')
         self.assertEqual(result['inputs'], {'n': 'len(arr)'})
+        self.assertEqual(result['pair_scene'], {'pairs': 5, 'filter': 7, 'growth': 8, 'sort': 9})
+        self.assertIsNone(estimate(ast.parse(source.replace('% 2 == 0', '% 2 == 1')))['pair_scene'])
         self.assertEqual(result['space']['output'], 'O(n²)')
         self.assertEqual(result['space']['auxiliary'], 'O(n²)')
         self.assertEqual({(row['line'], row['kind'], row['bound']) for row in result['work']}, {

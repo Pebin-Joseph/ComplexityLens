@@ -241,6 +241,52 @@ class Bound:
                             *(extent for name, extent in {**self.lists, **self.aliases}.items() if name not in returned))
         return output, auxiliary
 
+    def pair_scene(self):
+        # The scene uses its own numeric sample. Only offer it for the filtered
+        # pair-sum structure so its illustrated values follow the analyzed code.
+        loops = [node for node in self.body if isinstance(node, ast.For)]
+        if len(loops) != 1 or len(loops[0].body) != 1 or not isinstance(loops[0].body[0], ast.For):
+            return None
+        outer = loops[0]
+        inner = outer.body[0]
+        if not (isinstance(outer.target, ast.Name) and isinstance(inner.target, ast.Name)
+                and isinstance(outer.iter, ast.Call) and isinstance(inner.iter, ast.Call)
+                and len(outer.iter.args) == 1 and len(inner.iter.args) == 2
+                and len(inner.body) == 2 and isinstance(inner.body[0], ast.Assign)
+                and isinstance(inner.body[1], ast.If)):
+            return None
+        total, condition = inner.body
+        if not (len(total.targets) == 1 and isinstance(total.targets[0], ast.Name)
+                and isinstance(total.value, ast.BinOp) and isinstance(total.value.op, ast.Add)
+                and isinstance(total.value.left, ast.Subscript) and isinstance(total.value.left.value, ast.Name)
+                and len(condition.body) == 1 and isinstance(condition.body[0], ast.Expr)
+                and isinstance(condition.body[0].value, ast.Call)
+                and isinstance(condition.body[0].value.func, ast.Attribute)
+                and isinstance(condition.body[0].value.func.value, ast.Name)):
+            return None
+        values = total.value.left.value.id
+        output = condition.body[0].value.func.value.id
+        i, j, value = outer.target.id, inner.target.id, total.targets[0].id
+        count = ast.unparse(outer.iter.args[0])
+        expected = ast.parse(f"""for {i} in range({count}):
+    for {j} in range({i} + 1, {count}):
+        {value} = {values}[{i}] + {values}[{j}]
+        if {value} % 2 == 0:
+            {output}.append({value})
+""").body[0]
+        length = any(
+            isinstance(node, ast.Assign) and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name) and node.targets[0].id == count
+            and ast.dump(node.value) == ast.dump(ast.parse(f'len({values})', mode='eval').body)
+            for node in self.body[:self.body.index(outer)]
+        ) or count == f'len({values})'
+        sort = next((node for node in self.body[self.body.index(outer) + 1:]
+                     if isinstance(node, ast.Expr) and ast.unparse(node.value) == f'{output}.sort()'), None)
+        if values not in self.parameters or not length or sort is None or ast.dump(outer) != ast.dump(expected):
+            return None
+        return {'pairs': inner.lineno, 'filter': condition.lineno,
+                'growth': condition.body[0].lineno, 'sort': sort.lineno}
+
     def statement(self, node, depth):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
             call = node.value
@@ -401,6 +447,7 @@ def estimate(tree: ast.Module, assumptions=None) -> dict | None:
     if analysis.resolved_callbacks:
         conditions += ' Callbacks leave the sizes of traversed collections and loop bounds unchanged.'
     return {'bound': render(cost),
+            'pair_scene': analysis.pair_scene(),
             'work': [{'line': line, 'kind': kind, 'detail': detail, 'bound': render(bound)}
                      for line, kind, detail, bound in sorted(analysis.work)],
             'space': {'output': render(storage[0]), 'auxiliary': render(storage[1]),

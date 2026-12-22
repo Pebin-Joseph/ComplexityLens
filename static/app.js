@@ -286,6 +286,7 @@ function renderPrediction() {
       for (const [symbol, input] of Object.entries(symbolic.inputs)) panel.append(el('p', '', symbol + ' = ' + input));
       panel.append(el('p', '', symbolic.conditions));
       panel.append(costBreakdown(symbolic));
+      if (symbolic.pair_scene) panel.append(buildAnalysisScene(symbolic.pair_scene, highlightSceneLine, jumpToLine));
     }
     appendReview(panel, state.preview.review);
     for (const step of (symbolic?.steps || evidence).slice(0, 8)) {
@@ -380,6 +381,9 @@ function renderPrediction() {
   heading.remove();
   lead.after(reasoning);
   if (result.symbolic && !structuralReview) lead.after(costBreakdown(result.symbolic));
+  if (result.symbolic?.pair_scene && !structuralReview) {
+    lead.after(buildAnalysisScene(result.symbolic.pair_scene, highlightSceneLine, jumpToLine));
+  }
   if (structuralReview) {
     const panel = el('div', 'estimate-explanation');
     appendReview(panel, result.review);
@@ -417,6 +421,17 @@ function autoModel(result) {
 
 function autoEstimate(result) {
   return {...autoModel(result), label: result.decision.label};
+}
+
+function highlightSceneLine(line) {
+  const previous = $('line-numbers').querySelector('.scene-line');
+  if (previous) previous.classList.remove('scene-line');
+  const number = $('line-numbers').children[line - 1];
+  if (number) number.classList.add('scene-line');
+  const highlight = $('highlight').querySelector('.scene-line');
+  if (highlight) highlight.classList.remove('scene-line');
+  const code = $('highlight').children[line - 1];
+  if (code) code.classList.add('scene-line');
 }
 
 function costBreakdown(estimate) {

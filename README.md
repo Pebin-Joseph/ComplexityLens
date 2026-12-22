@@ -25,6 +25,7 @@ Open **Input assumptions** below the editor to add facts about the function's pa
 - **Complexity analyzer** estimates worst-case time complexity with Auto routing and lets you compare the hybrid, CodeBERT and AST-only model scores.
 - **Explainable results** show a conditional static upper bound, assumptions, input dimensions and source-linked AST evidence. Expand the explanation to explore agreement or disagreement with the model.
 - **Time and space breakdown** links loop work, list growth and sorting to the code. Supported snippets show newly allocated output space and peak auxiliary space separately. For pair collection followed by sorting, the breakdown distinguishes the quadratic pair scan from the O(n² log n) sort and shows the sort workspace.
+- **Pair analysis in 3D** appears for the even pair-sum pattern. Step through the pair checks, list growth and sorting with a small example input. Hover or focus a stage to highlight its source line, or use the line button to jump to it.
 - **Optimization guidance** identifies recognized costly patterns and explains the conditions and tradeoffs behind suggested changes.
 - **Before-and-after comparison** saves an editor baseline and compares code changes, static bounds and model responses in the Experiment Lab.
 - **What-if calculator** estimates the work and extra storage involved in replacing repeated list membership checks with a set.
