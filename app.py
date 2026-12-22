@@ -34,7 +34,7 @@ WARNINGS = [
     'NP-hard* is the benchmark’s np label. A prediction in this category does not establish NP-hardness or an exponential bound.',
 ]
 FILES = {'/': 'static/index.html', '/app.css': 'static/app.css', '/app.js': 'static/app.js',
-         '/examples.js': 'static/examples.js'}
+         '/examples.js': 'static/examples.js', '/workspace.css': 'static/workspace.css'}
 
 
 class InputError(ValueError):
@@ -112,13 +112,7 @@ class Lab:
             raise ValueError('Checkpoint metadata is incompatible with this app version.')
         return card
 
-    def analyze(self, source):
-        start = time.perf_counter()
-        tree = parse_source(source)
-        try:
-            ast_vector, details = extract(tree)
-        except RecursionError as error:
-            raise InputError('The syntax tree is too deeply nested. Analyze a smaller function.') from error
+    def prepare(self):
         with self.lock:
             if self.encoder is None:
                 ensemble_card = self.metadata().get('ensemble', {})
@@ -126,7 +120,6 @@ class Lab:
                                           if p['target'] == ensemble_card['default_target']), None)
                 with np.load(self.directory / 'heads.npz', allow_pickle=False) as saved:
                     self.pack = {key: saved[key] for key in saved.files}
-                self.encoder = Encoder(self.directory)
                 token_path = self.directory / 'token_ast.npz'
                 if token_path.exists():
                     self.token_model = TokenModel(token_path)
@@ -136,6 +129,17 @@ class Lab:
                 contest_path = self.directory / 'contest.npz'
                 if contest_path.exists():
                     self.contest_model = ContestModel(contest_path)
+                self.encoder = Encoder(self.directory)
+
+    def analyze(self, source):
+        start = time.perf_counter()
+        tree = parse_source(source)
+        try:
+            ast_vector, details = extract(tree)
+        except RecursionError as error:
+            raise InputError('The syntax tree is too deeply nested. Analyze a smaller function.') from error
+        self.prepare()
+        with self.lock:
             token_ids = self.encoder.tokens([source])
             embedding = self.encoder.embed(token_ids)
         inputs = model_inputs(embedding, np.array([ast_vector], dtype=np.float32))
@@ -198,6 +202,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split('?', 1)[0]
         if path == '/api/status':
             self.send_json(HTTPStatus.OK, {'key': self.server.request_key, 'max_bytes': MAX_BYTES,
+                                          'desktop': hasattr(self.server, 'workspace'),
                                           'ready': all((self.server.lab.directory / name).is_file() for name in
                                                        ('encoder.onnx', 'tokenizer.json', 'heads.npz', 'evaluation.json'))})
         elif path == '/api/evaluation':
@@ -220,7 +225,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.NOT_FOUND, {'error': 'Page not found.'})
 
     def do_POST(self):
-        if (not self.local_host() or self.path not in {'/api/analyze', '/api/outline'}
+        if (not self.local_host() or self.path not in {'/api/analyze', '/api/outline', '/api/workspace'}
                 or not secrets.compare_digest(self.headers.get('X-Workbench-Key', ''), self.server.request_key)):
             self.send_json(HTTPStatus.FORBIDDEN, {'error': 'Reload the local workbench before submitting.'})
             return
@@ -240,6 +245,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise InputError('Expected a Python source field.')
             if self.path == '/api/outline':
                 result = function_outline(body.get('source'), body.get('line'))
+            elif self.path == '/api/workspace':
+                workspace = getattr(self.server, 'workspace', None)
+                if workspace is None:
+                    self.send_json(HTTPStatus.NOT_FOUND, {'error': 'Desktop workspace unavailable.'})
+                    return
+                result = workspace(body)
             else:
                 result = self.server.lab.analyze(body.get('source'))
         except InputError as error:
@@ -271,8 +282,7 @@ def main():
             raise
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     with server:
-        server.lab = Lab(args.models)
-        server.request_key = secrets.token_urlsafe(20)
+        configure_server(server, args.models)
         address = f'http://127.0.0.1:{server.server_address[1]}/'
         print(f'ComplexityLens is running at {address} (Ctrl+C to stop)', flush=True)
         if args.open:
@@ -281,6 +291,11 @@ def main():
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+
+
+def configure_server(server, models):
+    server.lab = Lab(models)
+    server.request_key = secrets.token_urlsafe(20)
 
 
 if __name__ == '__main__':

@@ -9,6 +9,40 @@ const ROUTES = { analyzer: 'Analyzer', functions: 'Function explorer', examples:
 const COLORS = { ast: '#a78bed', codebert: '#7655d7', hybrid: '#5e3dc9' };
 const state = { page: 'analyzer', key: null, ready: false, busy: false, sample: null, name: '', mode: 'auto',
   tab: 'evidence', report: null, history: [], line: 0, filter: 'All examples', evaluation: null, evalMode: 'hybrid' };
+let draftRevision = 0;
+let draftTimer;
+let draftWrite = Promise.resolve();
+
+function desktopWorkspace(body) {
+  return fetch('/api/workspace', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Workbench-Key': state.key },
+    body: JSON.stringify(body),
+    keepalive: true
+  }).then(response => {
+    if (!response.ok) throw new Error('Workspace unavailable');
+    return response.json();
+  });
+}
+
+function scheduleDraft() {
+  const revision = ++draftRevision;
+  if (!state.desktop) return;
+  const draft = { source: source.value, name: state.name };
+  const status = $('draft-status');
+  status.textContent = 'Saving draft…';
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    draftWrite = draftWrite.then(async () => {
+      try {
+        await desktopWorkspace(draft);
+        if (revision === draftRevision) status.textContent = 'Draft saved locally';
+      } catch {
+        if (revision === draftRevision) status.textContent = 'Draft could not be saved';
+      }
+    });
+  }, 180);
+}
 
 function el(tag, className, content) {
   const node = document.createElement(tag);
@@ -112,6 +146,7 @@ function replaceSource(code, name, sample = null, report = null) {
   showError('');
   renderEditor();
   renderReport();
+  scheduleDraft();
 }
 
 function loadExample(example, run = true) {
@@ -126,7 +161,8 @@ function setBusy(value) {
   state.busy = value;
   $('analyze').disabled = value;
   $('analyze').lastChild.textContent = value ? ' Analyzing…' : ' Analyze code';
-  $('run-note').textContent = value ? 'Encoding Python and extracting AST features' : 'Source stays on this device';
+  $('run-note').textContent = value ? 'Analyzing locally…'
+    : state.report ? `${state.report.result.latency_ms} ms · locally` : 'Runs locally';
   renderPrediction();
 }
 
@@ -253,9 +289,14 @@ function renderPrediction() {
     const text = el('div');
     text.append(el('span', '', 'Static upper bound'), el('small', '', 'Recognized patterns · see AST evidence'));
     staticReadout.append(text, el('strong', '', result.symbolic.bound));
-    target.prepend(staticReadout);
+    lead.after(staticReadout);
   }
-  target.prepend(explainEstimate(result.symbolic, automatic && result.contest_evidence ? result.contest : model));
+  const explanation = explainEstimate(result.symbolic, automatic && result.contest_evidence ? result.contest : model);
+  const reasoning = el('details', 'result-reasoning');
+  const heading = explanation.querySelector('h4');
+  reasoning.append(el('summary', '', heading.textContent), explanation);
+  heading.remove();
+  (target.querySelector('.static-readout') || lead).after(reasoning);
   if (result.token_ast) target.append(el('p', 'score-reference', 'Token + AST model · ' + result.token_ast));
   if (report.sample) {
     const reference = el('p', 'score-reference');
@@ -890,17 +931,39 @@ $('sample-select').addEventListener('change', event => {
   if (example) loadExample(example);
 });
 $('upload').addEventListener('click', () => $('file').click());
-$('file').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  event.target.value = '';
+async function openPythonFile(file) {
   if (!file) return;
   if (!file.name.toLowerCase().endsWith('.py')) { showError('Choose a .py file.'); return; }
   if (file.size > 32768) { showError('This file exceeds the 32 KiB source limit.'); return; }
   try {
     const code = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()).replace(/\r\n?/g, '\n');
     replaceSource(code, file.name);
+    location.hash = 'analyzer';
     source.focus();
   } catch (error) { showError('The file could not be read as UTF-8 Python source.'); }
+}
+$('file').addEventListener('change', event => {
+  openPythonFile(event.target.files[0]);
+  event.target.value = '';
+});
+const editor = document.querySelector('.editor');
+editor.addEventListener('dragover', event => {
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  editor.classList.add('drop-target');
+});
+editor.addEventListener('dragleave', event => {
+  if (!editor.contains(event.relatedTarget)) editor.classList.remove('drop-target');
+});
+editor.addEventListener('drop', event => {
+  if (!event.dataTransfer.files.length) return;
+  event.preventDefault();
+  editor.classList.remove('drop-target');
+  openPythonFile(event.dataTransfer.files[0]);
+});
+$('save-source').addEventListener('click', () => {
+  const name = state.name.toLowerCase().endsWith('.py') ? state.name : 'analysis.py';
+  download(name, source.value, 'text/x-python;charset=utf-8');
 });
 $('clear-source').addEventListener('click', () => { replaceSource('', 'scratch.py'); source.focus(); });
 source.addEventListener('scroll', syncScroll);
@@ -916,6 +979,7 @@ source.addEventListener('input', () => {
   }
   showError('');
   renderEditor();
+  scheduleDraft();
 });
 source.addEventListener('keydown', event => {
   if (event.key === 'Tab' && !event.shiftKey) {
@@ -925,12 +989,56 @@ source.addEventListener('keydown', event => {
   }
 });
 document.addEventListener('keydown', event => {
-  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && state.page === 'analyzer') {
+  if (!(event.ctrlKey || event.metaKey)) return;
+  if (event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    if ($('command-menu').open) $('command-menu').close();
+    else $('open-commands').click();
+  } else if (event.key.toLowerCase() === 'o') {
+    event.preventDefault();
+    $('file').click();
+  } else if (event.key.toLowerCase() === 's' && state.page === 'analyzer') {
+    event.preventDefault();
+    $('save-source').click();
+  } else if (event.key === 'Enter' && state.page === 'analyzer' && !$('command-menu').open) {
     event.preventDefault();
     analyze();
   }
 });
 $('analyze').addEventListener('click', analyze);
+const commandMenu = $('command-menu');
+const commandSearch = $('command-search');
+const commands = [
+  ['Analyze current code', 'Ctrl Enter', () => { location.hash = 'analyzer'; analyze(); }],
+  ['Open Python file', 'Ctrl O', () => $('file').click()],
+  ['Save Python file', 'Ctrl S', () => $('save-source').click()],
+  ['New Python draft', '', () => { location.hash = 'analyzer'; $('clear-source').click(); }],
+  ...Object.entries(ROUTES).map(([id, label]) => ['Go to ' + label, '', () => { location.hash = id; }])
+];
+function renderCommands() {
+  const query = commandSearch.value.trim().toLowerCase();
+  const results = commands.filter(([label]) => label.toLowerCase().includes(query));
+  $('command-items').replaceChildren(...results.map(([label, shortcut, action]) => {
+    const item = button(label, () => { commandMenu.close(); action(); }, '');
+    if (shortcut) item.append(el('kbd', '', shortcut));
+    return item;
+  }));
+  if (!results.length) $('command-items').append(el('p', '', 'No matching commands.'));
+}
+$('open-commands').addEventListener('click', () => {
+  commandSearch.value = '';
+  renderCommands();
+  commandMenu.showModal();
+  commandSearch.focus();
+});
+$('close-commands').addEventListener('click', () => commandMenu.close());
+commandSearch.addEventListener('input', renderCommands);
+commandSearch.addEventListener('keydown', event => {
+  const first = $('command-items').querySelector('button');
+  if (!first) return;
+  if (event.key === 'ArrowDown') { event.preventDefault(); first.focus(); }
+  if (event.key === 'Enter') { event.preventDefault(); first.click(); }
+});
 $('detail-tabs').addEventListener('click', event => {
   if (!event.target.dataset.tab) return;
   state.tab = event.target.dataset.tab;
@@ -1196,7 +1304,21 @@ loadPair();
 setupGrowth();
 loadExample(EXAMPLES[0], false);
 route();
-connect().then(status => {
+const initialDraftRevision = draftRevision;
+connect().then(async status => {
+  if (status.desktop) {
+    try {
+      const draft = await desktopWorkspace({ action: 'read' });
+      if (typeof draft.source === 'string' && draftRevision === initialDraftRevision) {
+        replaceSource(draft.source, draft.name || 'scratch.py');
+        $('draft-status').textContent = 'Draft restored';
+      }
+    } catch {
+      $('draft-status').textContent = 'Draft unavailable';
+    }
+    state.desktop = true;
+    if (draftRevision !== initialDraftRevision && $('draft-status').textContent !== 'Draft restored') scheduleDraft();
+  }
   if (status.ready && state.page === 'analyzer' && !state.report && state.sample && !state.busy) analyze();
 }).catch(() => {
   $('local-state').classList.add('offline');

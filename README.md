@@ -2,7 +2,20 @@
 
 ComplexityLens estimates the worst-case time-complexity category of Python source. It combines a frozen CodeBERT encoder with features from Python’s abstract syntax tree (AST). The Model Lab compares the hybrid with its two single-branch baselines on the same unseen CodeComplex problems.
 
-## Run the demo
+## Run the Windows app
+
+Extract the Windows x64 archive and open **ComplexityLens.exe** from the extracted folder. Keep the **_internal** folder next to the executable. The portable build includes Python, the analyzer and its model files. It uses the Microsoft Edge WebView2 Runtime already installed on most Windows 10 and 11 computers. If the app reports a missing runtime, install the [Evergreen WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+
+**Ctrl+O** opens a Python file, **Ctrl+S** saves the editor as a Python file, **Ctrl+Enter** analyzes it, and **Ctrl+K** opens the command palette. You can also drop a .py file onto the editor. The desktop app restores the latest editor draft from the current Windows user's local app data. Closing the window also stops its local analysis server.
+
+Build the Windows application using 64-bit Python 3.12, with the model files present in the checkout.
+
+    python -m pip install -r requirements-desktop.txt
+    powershell -NoProfile -ExecutionPolicy Bypass -File build-windows.ps1
+
+The portable folder is generated at **dist/ComplexityLens**.
+
+## Run in a browser
 
 1. Extract the entire project archive to a folder you can write to.
 2. On Windows, open **Start ComplexityLens.cmd**. The launcher looks for 64-bit Python 3.12, including the Python runtime bundled with Codex. If neither is available, install [Python 3.12](https://www.python.org/downloads/release/python-31210/) and open the launcher again.

@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f6f5fa">
   <title>ComplexityLens · Python Complexity Workbench</title>
   <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/workspace.css">
   <script defer src="/examples.js"></script>
   <script defer src="/app.js"></script>
 </head>
@@ -13,7 +14,7 @@
   <a class="skip" href="#main">Skip to workbench</a>
   <div class="shell">
     <aside class="rail" aria-label="Workbench navigation">
-      <a class="brand" href="#analyzer" aria-label="ComplexityLens home"><span class="brand-icon" aria-hidden="true"><i></i></span><span>Complexity<span class="brand-accent">Lens</span><small>RESEARCH WORKBENCH</small></span></a>
+      <a class="brand" href="#analyzer" aria-label="ComplexityLens home"><span class="brand-icon" aria-hidden="true"><i></i></span><span>Complexity<span class="brand-accent">Lens</span></span></a>
       <div class="nav-caption">WORKBENCH</div>
       <nav class="nav-list">
         <a data-route="analyzer" href="#analyzer"><span class="nav-icon" aria-hidden="true">⌘</span> Analyzer</a>
@@ -35,32 +36,32 @@
     <main id="main" tabindex="-1">
       <header class="topbar">
         <div class="breadcrumb"><span>Workbench</span><span class="slash">/</span><strong id="crumb">Analyzer</strong></div>
-        <div class="top-actions"><span class="local-state" id="local-state"><i></i> Checking model</span><a class="button button-small" href="#guide">Project guide <span aria-hidden="true">↗</span></a></div>
+        <div class="top-actions"><span class="local-state" id="local-state"><i></i> Checking model</span><button class="button button-small command-trigger" id="open-commands"><span class="ui-icon" aria-hidden="true">&#xE721;</span> Commands <kbd>Ctrl K</kbd></button></div>
       </header>
       <div class="content">
         <section id="page-analyzer" class="page">
           <section class="hero" aria-labelledby="hero-title">
             <div class="hero-copy">
-              <div class="hero-kicker"><i></i> NEURO-SYMBOLIC CODE ANALYSIS</div>
-              <h1 id="hero-title">See how your<br>Python code scales.</h1>
-              <p>Estimate time complexity, trace costly operations, and compare what CodeBERT and Python’s syntax tree each contribute.</p>
+              <div class="hero-kicker"><i></i> PYTHON PERFORMANCE WORKBENCH</div>
+              <h1 id="hero-title">See how your code scales.</h1>
+              <p>Estimate time complexity and trace the code behind the result.</p>
             </div>
             <canvas id="hero-art" class="hero-art" aria-hidden="true"></canvas>
             <div class="hero-axis" aria-hidden="true"><span>INPUT SIZE</span><b>n →</b></div>
           </section>
           <div class="section-heading">
-            <div><h2>Analysis workspace</h2><p>Start with an example or bring your own Python.</p></div>
-            <div class="workspace-actions"><label class="select-wrap"><span class="sr-only">Load an example</span><select id="sample-select"><option value="">Load an example</option></select></label><button id="upload" class="button" type="button"><span aria-hidden="true">↑</span> Upload .py</button><input type="file" id="file" accept=".py,text/x-python" hidden></div>
+            <div><h2>Workspace</h2></div>
+            <div class="workspace-actions"><label class="select-wrap"><span class="sr-only">Load an example</span><select id="sample-select"><option value="">Load an example</option></select></label><button id="upload" class="button" type="button"><span class="ui-icon" aria-hidden="true">&#xE8E5;</span> Open .py</button><input type="file" id="file" accept=".py,text/x-python" hidden></div>
           </div>
           <div class="workspace-grid">
             <article class="editor card" aria-labelledby="editor-title">
-              <div class="editor-head"><div class="file-label"><span class="file-symbol" aria-hidden="true">⌑</span><h3 id="editor-title">membership.py</h3></div><button type="button" id="clear-source" class="ghost dark-ghost">Clear</button></div>
+              <div class="editor-head"><div class="file-label"><span class="file-symbol" aria-hidden="true">Py</span><h3 id="editor-title">membership.py</h3></div><div class="editor-actions"><button type="button" id="save-source" class="ghost dark-ghost" title="Save Python file (Ctrl+S)"><span class="ui-icon" aria-hidden="true">&#xE74E;</span> Save</button><button type="button" id="clear-source" class="ghost dark-ghost">New</button></div></div>
+              <div class="run-bar"><button type="button" class="button primary" id="analyze"><span aria-hidden="true">▷</span> Analyze code</button><kbd title="Analyze shortcut">Ctrl + Enter</kbd><span class="run-note" id="run-note">Runs locally</span></div>
               <div id="code-shell" class="code-shell">
                 <div class="line-numbers" id="line-numbers" aria-hidden="true"></div>
                 <div class="code-input"><pre id="highlight" aria-hidden="true"></pre><textarea id="source" aria-label="Python source code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea></div>
               </div>
-              <div class="editor-bottom"><span><b>Python 3</b><i></i><span id="source-size"></span></span><kbd title="Analyze shortcut">Ctrl + Enter</kbd></div>
-              <div class="run-bar"><button type="button" class="button primary" id="analyze"><span aria-hidden="true">▷</span> Analyze code</button><span class="run-note" id="run-note">Source stays on this device</span></div>
+              <div class="editor-bottom"><span><b>Python 3</b><i></i><span id="source-size"></span></span><span id="draft-status">UTF-8</span></div>
               <div class="editor-compare"><button type="button" class="button button-small" id="save-baseline">Save baseline</button><button type="button" class="button button-small" id="compare-baseline" disabled>Compare with editor</button><span id="baseline-status" role="status">Save this version, then edit your code.</span></div>
             </article>
             <article id="prediction-card" class="prediction card" aria-labelledby="prediction-title">
@@ -126,5 +127,10 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status" hidden></div>
+  <dialog id="command-menu" aria-labelledby="command-title">
+    <div class="command-head"><h2 id="command-title">Commands</h2><button type="button" class="button button-small" id="close-commands" aria-label="Close commands">Esc</button></div>
+    <input id="command-search" type="search" placeholder="Find an action or go to a page" aria-label="Search commands" autocomplete="off">
+    <div id="command-items"></div>
+  </dialog>
 </body>
 </html>

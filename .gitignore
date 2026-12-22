@@ -4,3 +4,5 @@ __pycache__/
 .venv/
 embeddings.npz
 codecomplex-python.jsonl
+build/
+dist/
