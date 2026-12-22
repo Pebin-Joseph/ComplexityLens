@@ -103,9 +103,16 @@
         </section>
 
         <section id="page-growth" class="page" hidden>
-          <div class="page-intro"><span class="eyebrow">ASYMPTOTIC GROWTH</span><h1>Growth explorer</h1><p>Compare theoretical operation counts as input size changes.</p></div>
-          <div class="growth-grid"><section class="card growth-chart"><div class="card-heading"><div><h3>Work versus input size</h3><p>Unit coefficients · logarithmic y-axis</p></div><span class="tag violet">THEORETICAL</span></div><canvas id="growth-canvas" aria-label="Curves for selected growth functions" role="img"></canvas><div id="growth-legend" class="chart-legend"></div></section>
-          <section class="card growth-control"><h3>Set the input size</h3><output id="growth-value" for="growth-size">64</output><label for="growth-size">Number of input elements</label><input id="growth-size" type="range" min="4" max="128" value="64"><div class="range-labels"><span>4</span><span>128</span></div><h3>Growth functions</h3><div id="growth-checks"></div></section></div>
+          <div class="page-intro"><span class="eyebrow">ASYMPTOTIC GROWTH</span><h1>Complexity universe</h1><p>Compare theoretical operation counts as input size changes.</p></div>
+          <div class="growth-grid"><section class="card growth-chart"><div class="card-heading"><div><h3>Work versus input size</h3><p id="growth-scale">Log scale · one depth lane per algorithm</p></div><button type="button" class="button button-small" id="switch-view">Show 2D</button></div>
+            <canvas id="universe" tabindex="0" aria-label="3D complexity curves. Arrow keys rotate, plus and minus zoom, Home resets."></canvas>
+            <div id="orbit-tools"><span>Drag to rotate · Scroll to zoom</span>
+              <button class="button button-small" id="zoom-out" aria-label="Zoom out">−</button>
+              <button class="button button-small" id="zoom-in" aria-label="Zoom in">+</button>
+              <button class="button button-small" id="reset-view">Reset view</button>
+            </div>
+            <canvas hidden id="growth-canvas" aria-label="Curves for selected growth functions" role="img"></canvas><div id="growth-legend" class="chart-legend"></div></section>
+          <section class="card growth-control"><h3>Set the input size</h3><output id="growth-value" for="growth-size">64</output><label for="growth-size">Number of input elements</label><input id="growth-size" type="range" min="4" max="128" value="64"><div class="range-labels"><span>4</span><span>128</span></div><h3>Compare algorithms</h3><div id="growth-checks"></div></section></div>
           <section class="card growth-table"><div class="card-heading"><div><h3>Counts at the selected input size</h3><p>Operation-count functions use n as their only variable.</p></div></div><div id="growth-table"></div></section>
         </section>
 

@@ -1149,13 +1149,13 @@ const core = createCore();
 function drawHero() { core.resize(); }
 
 const CURVES = [
-  { label: 'O(1)', color: '#756491', f: () => 1 },
-  { label: 'O(log n)', color: '#1d907d', f: n => Math.log2(n) },
-  { label: 'O(n)', color: '#2385be', f: n => n },
-  { label: 'O(n log n)', color: '#7951cc', f: n => n * Math.log2(n) },
-  { label: 'O(n²)', color: '#b53b83', f: n => n ** 2 },
-  { label: 'O(n³)', color: '#c16b30', f: n => n ** 3 },
-  { label: 'O(2ⁿ)', color: '#b53b4d', f: n => 2 ** n },
+  { label: 'O(1)', name: 'Array access', light: '#e2e8f7', color: '#756491', f: () => 1 },
+  { label: 'O(log n)', name: 'Binary search', light: '#54efbf', color: '#1d907d', f: n => Math.log2(n) },
+  { label: 'O(n)', name: 'Linear search', light: '#54caff', color: '#2385be', f: n => n },
+  { label: 'O(n log n)', name: 'Merge sort', light: '#b59aff', color: '#7951cc', f: n => n * Math.log2(n) },
+  { label: 'O(n²)', name: 'Selection sort', light: '#ff84b6', color: '#b53b83', f: n => n ** 2 },
+  { label: 'O(n³)', name: 'Naive matrix multiply', light: '#ffbd61', color: '#c16b30', f: n => n ** 3 },
+  { label: 'O(2ⁿ)', name: 'Subset enumeration', light: '#ff735f', color: '#b53b4d', f: n => 2 ** n },
 ];
 const selectedCurves = new Set([1, 2, 3, 4]);
 
@@ -1185,21 +1185,181 @@ function table(headers, rows, className = '') {
   return wrap;
 }
 
+function createUniverse() {
+  const canvas = $('universe');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const home = {yaw:.52, pitch:.46, zoom:1};
+  const camera = {...home};
+  const target = {...home};
+  let layout, frame, last, drag;
+
+  function schedule() {
+    if (frame == null && !canvas.hidden && state.page === 'growth') {
+      last = performance.now();
+      frame = requestAnimationFrame(draw);
+    }
+  }
+
+  function draw(time) {
+    frame = null;
+    if (!canvas.offsetWidth || document.hidden) return;
+    layout ||= canvasContext(canvas);
+    if (!layout) return;
+    const blend = reduced.matches ? 1 : 1 - Math.exp(-18 * Math.min(.05, (time-last)/1000));
+    last = time;
+    let moving = false;
+    for (const key of Object.keys(camera)) {
+      camera[key] += (target[key]-camera[key])*blend;
+      if (Math.abs(target[key]-camera[key]) > .0005) moving = true;
+      else camera[key] = target[key];
+    }
+    if (moving) frame = requestAnimationFrame(draw);
+    const {ctx,width,height} = layout;
+    const curves = CURVES.filter((_,i) => selectedCurves.has(i));
+    const n = Number($('growth-size').value);
+    const maxPower = Math.max(1,...curves.map(c => Math.ceil(Math.log10(c.f(128)))));
+    const scale = Math.min(width/15,height/9.5)*camera.zoom;
+    const cos = Math.cos(camera.yaw), sin = Math.sin(camera.yaw);
+    const tilt = Math.sin(camera.pitch), rise = Math.cos(camera.pitch);
+    function project(x,y,z) {
+      const depth = x*sin + z*cos;
+      return [width/2 + scale*(x*cos-z*sin), height/2 + scale*(depth*tilt-(y-2.2)*rise)];
+    }
+    function path(points, color, weight = 1) {
+      ctx.beginPath();
+      for (const point of points) ctx.lineTo(...point);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = weight;
+      ctx.stroke();
+    }
+    ctx.clearRect(0,0,width,height);
+    ctx.font = '11px Segoe UI';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#adc8e5';
+    const x = i => 10*(i-1)/127-5;
+    for (let z = -3; z <= 3; z++) path([project(-5,0,z),project(5,0,z)],'#42648c80');
+    for (const i of [1,16,32,48,64,80,96,112,128]) {
+      path([project(x(i),0,-3),project(x(i),0,3)],'#42648c80');
+      if (i === 1 || i%32 === 0) ctx.fillText(i,...project(x(i),-.5,3));
+    }
+    const step = Math.max(1,Math.ceil(maxPower/4));
+    for (let p = 0; p <= maxPower; p += step) {
+      const y = 4.6*p/maxPower;
+      path([project(-5,y,-3),project(5,y,-3)],'#42648c65');
+      ctx.fillText(p ? '10^'+p : '1',...project(-5.65,y,-3));
+    }
+    if (!curves.length) {
+      ctx.fillText('Choose an algorithm to start',width/2,height/2);
+      return;
+    }
+    path([project(x(n),0,-3),project(x(n),0,3)],'#c4ecff',1.5);
+    const lanes = curves.map((curve,i) => ({curve,z:curves.length === 1 ? 0 : (i/(curves.length-1)-.5)*5.5}));
+    if (cos < 0) lanes.reverse();
+    const labels = [];
+    for (const {curve,z} of lanes) {
+      const points = [];
+      for (let i = 1; i <= n; i++) {
+        const y = 4.6*Math.log10(Math.max(1,curve.f(i)))/maxPower;
+        points.push(project(x(i),y,z));
+      }
+      const end = points.at(-1);
+      const foot = project(x(n),0,z);
+      path(points,curve.light,2.4);
+      ctx.lineTo(...foot);
+      ctx.lineTo(...project(-5,0,z));
+      ctx.fillStyle = curve.light+'26';
+      ctx.fill();
+      path([end,foot],curve.light+'88');
+      ctx.beginPath();
+      ctx.arc(...end,4,0,2*Math.PI);
+      ctx.fillStyle = curve.light;
+      ctx.fill();
+      const half = ctx.measureText(curve.label).width/2 + 4;
+      const center = end[0];
+      let baseline = end[1]-10;
+      while (labels.some(label => Math.abs(center-label.center) < half+label.half &&
+        Math.abs(baseline-label.baseline) < 14)) baseline -= 15;
+      if (baseline < 12) continue;
+      labels.push({center,baseline,half});
+      if (baseline < end[1]-10) path([[center,baseline+3],[center,end[1]-5]],curve.light+'aa');
+      ctx.strokeStyle = '#07172b';
+      ctx.lineWidth = 3;
+      ctx.strokeText(curve.label,center,baseline);
+      ctx.fillText(curve.label,center,baseline);
+    }
+  }
+
+  function adjust(yaw, pitch, factor = 1) {
+    target.yaw += yaw;
+    target.pitch = Math.min(1.28,Math.max(.08,target.pitch+pitch));
+    target.zoom = Math.min(3,Math.max(.55,target.zoom*factor));
+    schedule();
+  }
+  canvas.onpointerdown = event => {
+    if (event.button !== 0 || drag) return;
+    canvas.setPointerCapture(event.pointerId);
+    drag = event;
+  };
+  canvas.onpointermove = event => {
+    if (drag?.pointerId !== event.pointerId) return;
+    adjust((event.clientX-drag.clientX)*.009,(event.clientY-drag.clientY)*.007);
+    drag = event;
+  };
+  canvas.onlostpointercapture = () => { drag = null; };
+  canvas.addEventListener('wheel', event => {
+    if (event.ctrlKey || !event.deltaY) return;
+    event.preventDefault();
+    adjust(0,0,Math.exp(-Math.sign(event.deltaY)*.11));
+  }, {passive:false});
+  function reset() {
+    Object.assign(target,home);
+    schedule();
+  }
+  const keys = {ArrowLeft:()=>adjust(-.16,0), ArrowRight:()=>adjust(.16,0),
+    ArrowUp:()=>adjust(0,.12), ArrowDown:()=>adjust(0,-.12),
+    '+':()=>adjust(0,0,1.2), '-':()=>adjust(0,0,1/1.2), Home:reset};
+  canvas.onkeydown = event => {
+    if (!Object.hasOwn(keys,event.key)) return;
+    event.preventDefault();
+    keys[event.key]();
+  };
+  $('zoom-in').onclick = keys['+'];
+  $('zoom-out').onclick = keys['-'];
+  $('reset-view').onclick = reset;
+  $('switch-view').onclick = () => {
+    canvas.hidden = !canvas.hidden;
+    $('growth-canvas').hidden = !canvas.hidden;
+    $('orbit-tools').hidden = canvas.hidden;
+    $('switch-view').textContent = canvas.hidden ? 'Show 3D' : 'Show 2D';
+    renderGrowth();
+  };
+  new ResizeObserver(() => { layout = null; schedule(); }).observe(canvas);
+  document.addEventListener('visibilitychange',schedule);
+  return schedule;
+}
+const drawUniverse = createUniverse();
+
 function renderGrowth() {
   const n = Number($('growth-size').value);
   const curves = CURVES.filter((_, index) => selectedCurves.has(index));
+  const flat = $('universe').hidden;
+  $('growth-scale').textContent = flat ? 'Log scale · input axis fits n' : 'Log scale · one depth lane per algorithm';
+  $('growth-checks').querySelectorAll('i').forEach((dot,i) => {
+    dot.style.background = flat ? CURVES[i].color : CURVES[i].light;
+  });
   $('growth-value').textContent = String(n);
   $('growth-legend').replaceChildren(...curves.map(curve => {
     const label = el('span');
     const dot = el('i');
-    dot.style.background = curve.color;
+    dot.style.background = $('universe').hidden ? curve.color : curve.light;
     label.append(dot, curve.label);
     return label;
   }));
-  $('growth-table').replaceChildren(curves.length ? table(['Function', 'Operation count at n = ' + n], curves.map(curve => {
+  $('growth-table').replaceChildren(curves.length ? table(['Algorithm', 'Function', 'Operation count at n = ' + n], curves.map(curve => {
     const value = curve.f(n);
-    return [curve.label, value >= 1e9 ? value.toExponential(3) : value.toLocaleString('en', { maximumFractionDigits: 2 })];
+    return [curve.name, curve.label, value >= 1e9 ? value.toExponential(3) : value.toLocaleString('en', { maximumFractionDigits: 2 })];
   })) : el('p', 'loading-note', 'Select a growth function to display operation counts.'));
+  if (!$('universe').hidden) return drawUniverse();
   const layout = canvasContext($('growth-canvas'));
   if (!layout) return;
   const { ctx, width, height } = layout;
@@ -1242,9 +1402,9 @@ function setupGrowth() {
     checkbox.type = 'checkbox';
     checkbox.checked = selectedCurves.has(index);
     const dot = el('i');
-    dot.style.background = curve.color;
+    dot.style.background = $('universe').hidden ? curve.color : curve.light;
     const label = el('label', 'curve-check');
-    label.append(checkbox, dot, curve.label);
+    label.append(checkbox, dot, curve.name);
     $('growth-checks').append(label);
     checkbox.addEventListener('change', () => {
       if (checkbox.checked) selectedCurves.add(index); else selectedCurves.delete(index);

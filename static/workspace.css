@@ -349,3 +349,13 @@
   #results-tour canvas { height:120px; }
   .tour-chapters section { min-height:50vh; }
 }
+
+#universe {
+  cursor:grab; touch-action:none; border-radius:12px; height:clamp(300px,44vh,470px);
+  background:radial-gradient(ellipse at 52% 74%,#1c3659,transparent 70%),linear-gradient(135deg,#101932,#071221);
+}
+#universe:active { cursor:grabbing; }
+#orbit-tools { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px 14px 14px; }
+#orbit-tools span { margin-right:auto; font-size:12px; color:var(--muted); }
+#growth-checks label { min-height:30px; cursor:pointer; }
+#growth-checks i,.growth-chart .chart-legend i { box-shadow:0 0 0 1px #64748b66; }
