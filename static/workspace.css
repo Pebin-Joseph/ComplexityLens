@@ -359,3 +359,47 @@
 #orbit-tools span { margin-right:auto; font-size:12px; color:var(--muted); }
 #growth-checks label { min-height:30px; cursor:pointer; }
 #growth-checks i,.growth-chart .chart-legend i { box-shadow:0 0 0 1px #64748b66; }
+
+/* Shared insets keep the analyzer's editor, controls and results aligned. */
+:root[data-theme=night] #page-analyzer {
+  --analyzer-inset: clamp(13px, 1.55vw, 22px);
+  --analyzer-focus: #b6d6ff;
+
+  .workspace-grid { gap:clamp(12px, 1.45vw, 22px); }
+  .hero h1 { font-weight:650; letter-spacing:-.041em; }
+  .hero-kicker { letter-spacing:1.25px; color:#c7cbd3; }
+  .hero p { color:#d0d2d9; }
+
+  .editor-head, .run-bar, .editor-bottom, .editor-compare,
+  .prediction .card-heading, .insights .card-heading, .history .card-heading {
+    padding-inline:var(--analyzer-inset);
+  }
+  .editor-head, .prediction .card-heading { min-height:56px; align-items:center; }
+  .prediction .card-heading { padding-block:10px; }
+  .card-heading h3 { font-size:16px; font-weight:650; letter-spacing:-.018em; }
+  .card-heading p { margin-top:3px; color:#c1c1cb; }
+  .file-label h3 { color:#eeeef4; font-size:13px; font-weight:600; }
+  .run-bar .button, .report-actions .button { font-weight:600; }
+  .run-note, .score-stat, .prob-value, .line-numbers { font-variant-numeric:tabular-nums; }
+  .line-numbers { color:#adadb7; }
+  .score-name, .score-stat small, .score-reference { color:#c4c5cf; }
+  .prediction #prediction-body { padding-inline:var(--analyzer-inset); }
+  .score-hero { padding:clamp(12px, 1.5vw, 20px); row-gap:9px; }
+  .big-o { font-weight:700; }
+  .prob-row.top { color:#c2dbff; }
+  .segmented button[aria-pressed=true], .tabbar button[aria-selected=true] {
+    color:#dceaff;
+    box-shadow:inset 0 -2px var(--analyzer-focus);
+  }
+  :is(button, select, input, a, summary, [tabindex]):focus-visible {
+    outline:2px solid var(--analyzer-focus);
+    outline-offset:2px;
+  }
+  .code-shell:focus-within { box-shadow:inset 0 0 0 2px var(--analyzer-focus); }
+  #complexity-core:focus-visible { outline-offset:-5px; }
+
+  @media(max-width:520px) {
+    .prediction .card-heading { flex-wrap:wrap; }
+    .score-hero { padding:12px; }
+  }
+}
