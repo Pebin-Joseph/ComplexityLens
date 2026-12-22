@@ -10,10 +10,10 @@ InstallDir "$LOCALAPPDATA\Programs\ComplexityLens"
 RequestExecutionLevel user
 SetCompressor zlib
 ManifestDPIAware true
-VIProductVersion "2.0.2.0"
+VIProductVersion "2.0.3.0"
 VIAddVersionKey "ProductName" "ComplexityLens Studio"
 VIAddVersionKey "FileDescription" "ComplexityLens Studio Setup"
-VIAddVersionKey "FileVersion" "2.0.2"
+VIAddVersionKey "FileVersion" "2.0.3"
 VIAddVersionKey "LegalCopyright" "ComplexityLens contributors"
 !define MUI_WELCOMEPAGE_TEXT "Install ComplexityLens Studio for your Windows account. Python and the local analysis model are included.$\r$\n$\r$\nSetup will download Microsoft WebView2 if it is missing. Close ComplexityLens before continuing."
 !insertmacro MUI_PAGE_WELCOME
@@ -62,7 +62,7 @@ Section
   CreateShortcut "$SMPROGRAMS\ComplexityLens Studio.lnk" "$INSTDIR\ComplexityLens.exe"
   CreateShortcut "$DESKTOP\ComplexityLens Studio.lnk" "$INSTDIR\ComplexityLens.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "ComplexityLens Studio"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.2"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.3"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\ComplexityLens.exe"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1

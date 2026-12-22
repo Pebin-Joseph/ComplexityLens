@@ -6,7 +6,7 @@
 
 A local complexity workbench combining CodeBERT, Python syntax analysis, and interactive experiments.
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%20v2.0.2-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.2/ComplexityLens-Setup-x64.exe)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20v2.0.3-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.3/ComplexityLens-Setup-x64.exe)
 
 [Installation](#run-the-windows-app) · [Features](#features) · [How it works](#how-it-works) · [Model card](#model-card) · [Research and evaluation](EVALUATION.md)
 
@@ -54,7 +54,7 @@ Python source is encoded by a locally stored CodeBERT model and analyzed as a sy
 
 ## Run the Windows app
 
-Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.2/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
+Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.3/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
 
 ### Windows performance
 
@@ -87,6 +87,8 @@ The measurements varied across launches, so these samples do not establish a who
 The current source disables ONNX Runtime's CPU memory arena and memory pattern cache for the local encoder. On Windows, a four-analysis sequence of 31, 371, 481 and 41 tokens used 730–733 MiB of private memory four seconds later, compared with 791–793 MiB in the same source build with both settings enabled. The installed v2.0.2 release used 799 MiB in one run of that longer workload. These totals include the app and WebView2. The shorter default example in the table above measures a different workload.
 
 The four reports matched the installed v2.0.2 reports exactly after excluding timing. Longer inference calls varied between runs, and the final short call took 42–57 ms with the change versus about 30 ms in the matched baseline. Model weights and the UI remain the same.
+
+The installed v2.0.3 upgrade was also tested against v2.0.2 on the same PC, with two fresh-profile runs per version. After the same four analyses, total private memory fell from 794.9–806.6 MiB to 734.8–739.1 MiB. The app process itself fell from 549.5–552.6 MiB to 489.2–491.8 MiB. Reports matched exactly apart from timing.
 
 ### Earlier Windows measurements
 
