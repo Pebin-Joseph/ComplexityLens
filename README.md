@@ -38,6 +38,21 @@ Python source is encoded by a locally stored CodeBERT model and analyzed as a sy
 
 Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v1.1.0/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
 
+### Windows performance
+
+These are medians of three alternating launches per release on the same Windows 11 Home x64 PC (build 26300, Intel Core i5-1035G1). Each launch used a fresh app profile. Startup was measured from process launch until the editor connected to the local backend. Memory is private memory summed across the app and its WebView2 child processes.
+
+| Measurement | v1.0.0 | v1.1.0 |
+| --- | ---: | ---: |
+| Editor ready | 4.96 s | 3.97 s |
+| Idle memory, four seconds after editor ready | 716.6 MiB | 287.5 MiB |
+| First manual full analysis, once the editor is ready | 78 ms | 1,687 ms |
+| Memory after full analysis | 728.4 MiB | 717.6 MiB |
+
+The editor was ready about **20% sooner** and idle memory dropped about **60%**. v1.0.0 preloads CodeBERT and automatically analyzes the sample. v1.1.0 loads CodeBERT on the first full analysis, which moves that cost to the first click. After both versions loaded the model, their memory use was similar. **Quick check** provides a static preview before the model loads.
+
+Both published releases passed installation, local model execution and uninstall on a fresh GitHub-hosted Windows Server 2025 VM. The desktop timing above comes from the Windows 11 PC because the hosted VM did not expose a WebView2 window to the timing harness. [Clean installer check](https://github.com/Pebin-Joseph/ComplexityLens/actions/runs/50961633913)
+
 ### Portable build
 
 Extract the Windows x64 archive and open **ComplexityLens.exe** from the extracted folder. Keep the **_internal** folder next to the executable. The portable build includes Python, the analyzer and its model files. It uses the Microsoft Edge WebView2 Runtime already installed on most Windows 10 and 11 computers. If the app reports a missing runtime, install the [Evergreen WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
