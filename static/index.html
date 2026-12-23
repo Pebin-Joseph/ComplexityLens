@@ -41,7 +41,7 @@
       <header class="topbar">
         <div class="breadcrumb"><button class="ghost ui-icon" id="collapse" title="Toggle navigation" aria-label="Toggle navigation" aria-expanded="true">&#xE700;</button><span>Workbench</span><span class="slash">/</span><strong id="crumb">Analyzer</strong></div>
         <button class="ghost ui-icon" id="theme" title="Switch to light mode" aria-label="Switch to light mode">&#xE706;</button>
-        <div class="top-actions"><span class="local-state" id="local-state"><i></i> Checking model</span><button class="button button-small command-trigger" id="open-commands"><span class="ui-icon" aria-hidden="true">&#xE721;</span> Commands <kbd>Ctrl K</kbd></button></div>
+        <div class="top-actions"><button class="button button-small" id="presentation" type="button" aria-pressed="false">Present</button><span class="local-state" id="local-state"><i></i> Checking model</span><button class="button button-small command-trigger" id="open-commands"><span class="ui-icon" aria-hidden="true">&#xE721;</span> Commands <kbd>Ctrl K</kbd></button></div>
       </header>
       <div class="content">
         <section id="page-analyzer" class="page">
@@ -54,6 +54,7 @@
             <button id="complexity-core" type="button" aria-label="Complexity Core exploded view" aria-pressed="false"><canvas id="hero-art" aria-hidden="true"></canvas></button>
             <a class="hero-axis" href="#growth">Explore growth ↗</a>
           </section>
+          <nav id="analyzer-results-bar" aria-label="Analyzer results" hidden></nav>
           <div class="section-heading">
             <div><h2>Workspace</h2></div>
             <div class="workspace-actions"><label class="select-wrap"><span class="sr-only">Load an example</span><select id="sample-select"><option value="">Load an example</option></select></label><button id="upload" class="button" type="button"><span class="ui-icon" aria-hidden="true">&#xE8E5;</span> Open .py</button><input type="file" id="file" accept=".py,text/x-python" hidden></div>
@@ -151,6 +152,19 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status" hidden></div>
+  <dialog id="source-preview" class="scene-dialog" aria-labelledby="source-preview-title">
+    <div class="scene-header"><h2 id="source-preview-title">Source preview</h2><form method="dialog"><button class="button" type="submit">Close</button></form></div>
+    <pre id="source-preview-code" class="scene-code" tabindex="0"></pre>
+    <button class="button primary" id="source-preview-go" type="button">Go to line</button>
+  </dialog>
+  <dialog id="update-dialog" class="scene-dialog" aria-labelledby="update-title">
+    <h2 id="update-title">Check for updates</h2>
+    <p id="update-status" role="status"></p>
+    <div class="scene-header">
+      <button id="update-install" type="button" class="button primary" hidden>Download and install</button>
+      <form method="dialog"><button id="update-close" class="button" type="submit">Close</button></form>
+    </div>
+  </dialog>
   <dialog id="command-menu" aria-labelledby="command-title">
     <div class="command-head"><h2 id="command-title">Commands</h2><button type="button" class="button button-small" id="close-commands" aria-label="Close commands">Esc</button></div>
     <input id="command-search" type="search" placeholder="Find an action or go to a page" aria-label="Search commands" autocomplete="off">

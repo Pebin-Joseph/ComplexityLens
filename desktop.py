@@ -15,6 +15,7 @@ from tempfile import NamedTemporaryFile
 import webview
 
 from app import Handler, InputError, MAX_BYTES, ROOT, configure_server
+from updater import Updater
 
 
 def webview2_installed():
@@ -39,26 +40,47 @@ class Workspace:
         self.lock = threading.Lock()
 
     def __call__(self, body):
+        if body.get('action') in ('check_update', 'install_update'):
+            if not hasattr(self, 'updater'):
+                raise InputError('Updates are available in the Windows setup build.')
+            return self.updater(body)
         with self.lock:
-            if body.get('action') == 'read':
-                try:
-                    return json.loads(self.path.read_text(encoding='utf-8'))
-                except (FileNotFoundError, ValueError):
-                    return {}
+            action = body.get('action')
+            if action in ('read_layout', 'write_layout'):
+                path = self.path.with_name('layout.json')
+                if action == 'read_layout':
+                    return self.read(path)
+                tab, compact = body.get('tab'), body.get('compact')
+                if tab not in ('evidence', 'findings', 'models', 'features') or type(compact) is not bool:
+                    raise InputError('Invalid layout preferences.')
+                self.write(path, {'tab': tab, 'compact': compact})
+                return {}
+            if action == 'read':
+                return self.read(self.path)
             code, name = body.get('source'), body.get('name')
             if not (isinstance(code, str) and len(code.encode('utf-8')) <= MAX_BYTES
                     and isinstance(name, str) and 0 < len(name) <= 512):
                 raise InputError('Draft is outside the supported editor size.')
-            with NamedTemporaryFile(mode='w', encoding='utf-8', dir=self.path.parent,
-                                    delete=False) as handle:
-                temporary = Path(handle.name)
-            try:
-                temporary.write_text(json.dumps({'source': code, 'name': name}, ensure_ascii=False),
-                                     encoding='utf-8')
-                temporary.replace(self.path)
-            finally:
-                temporary.unlink(missing_ok=True)
+            self.write(self.path, {'source': code, 'name': name})
             return {}
+
+    @staticmethod
+    def read(path):
+        try:
+            return json.loads(path.read_text(encoding='utf-8'))
+        except (FileNotFoundError, ValueError):
+            return {}
+
+    @staticmethod
+    def write(path, value):
+        with NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                delete=False) as handle:
+            temporary = Path(handle.name)
+        try:
+            temporary.write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def main():
@@ -84,9 +106,11 @@ def main():
             url = f'http://127.0.0.1:{server.server_port}/'
             webview.settings['ALLOW_DOWNLOADS'] = True
             webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = True
-            webview.create_window('ComplexityLens', url, width=1380, height=920,
+            window = webview.create_window('ComplexityLens', url, width=1380, height=920,
                                   min_size=(720, 480), background_color='#f4f3f8',
                                   text_select=True)
+            if getattr(sys, 'frozen', False):
+                server.workspace.updater = Updater(data / 'updates', window.destroy)
             webview.start(gui='edgechromium', private_mode=False, storage_path=str(data / 'WebView'))
         finally:
             server.shutdown()

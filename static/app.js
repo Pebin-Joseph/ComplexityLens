@@ -20,9 +20,10 @@ function desktopWorkspace(body) {
     headers: { 'Content-Type': 'application/json', 'X-Workbench-Key': state.key },
     body: JSON.stringify(body),
     keepalive: true
-  }).then(response => {
-    if (!response.ok) throw new Error('Workspace unavailable');
-    return response.json();
+  }).then(async response => {
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Workspace unavailable');
+    return result;
   });
 }
 
@@ -68,6 +69,7 @@ function link(label, href, styles = '') {
 function selectMode(mode) {
   state.mode = mode;
   renderPrediction();
+  renderResultsBar();
 }
 
 const keywords = new Set('and as assert async await break case class continue def del elif else except False finally for from global if import in is lambda match None nonlocal not or pass raise return True try while with yield'.split(' '));
@@ -126,6 +128,93 @@ function jumpToLine(line) {
   $('code-shell').scrollIntoView({ block: 'nearest', behavior: 'instant' });
 }
 
+const layoutTabs = ['evidence', 'findings', 'models', 'features'];
+let layoutRevision = 0;
+let layoutWrite = Promise.resolve();
+
+function currentLayout() {
+  return {compact: document.body.classList.contains('compact'), tab: state.tab};
+}
+
+function saveLayout() {
+  layoutRevision++;
+  const layout = currentLayout();
+  if (state.desktop) {
+    layoutWrite = layoutWrite.catch(() => {}).then(() =>
+      desktopWorkspace({action:'write_layout', ...layout}));
+    layoutWrite.catch(() => toast('Layout preferences could not be saved'));
+  } else {
+    try { localStorage.setItem('analyzer-layout', JSON.stringify(layout)); } catch {}
+  }
+}
+
+function applyLayout(layout) {
+  document.body.classList.toggle('compact', layout?.compact === true);
+  $('collapse').setAttribute('aria-expanded', String(!document.body.classList.contains('compact')));
+  state.tab = layoutTabs.includes(layout?.tab) ? layout.tab : 'evidence';
+  renderDetails();
+  refreshCharts();
+}
+
+function setPresentation(active) {
+  document.body.classList.toggle('presentation', active);
+  $('presentation').setAttribute('aria-pressed', String(active));
+  $('presentation').textContent = active ? 'Exit presentation' : 'Present';
+}
+
+function openSourcePreview(line) {
+  const code = source.value;
+  const lines = code.split('\n');
+  if (!Number.isInteger(line) || line < 1 || line > lines.length) return;
+  const preview = $('source-preview');
+  $('source-preview-title').textContent = 'Source around line ' + line;
+  const rows = lines.slice(Math.max(0, line - 3), line + 2);
+  $('source-preview-code').replaceChildren(...rows.map((text, index) => {
+    const number = Math.max(1, line - 2) + index;
+    const row = el('span', 'source-preview-line' + (number === line ? ' source-preview-current' : ''));
+    row.append(el('span', 'scene-code-number', String(number)), document.createTextNode(text || ' '));
+    return row;
+  }));
+  $('source-preview-go').onclick = () => {
+    preview.close();
+    if (source.value === code) jumpToLine(line);
+  };
+  preview.showModal();
+}
+
+function openResultTab(tab) {
+  state.tab = tab;
+  renderDetails();
+  saveLayout();
+  const control = $('tab-' + tab);
+  control.focus({preventScroll:true});
+  control.scrollIntoView({block:'start'});
+}
+
+function renderResultsBar() {
+  const bar = $('analyzer-results-bar');
+  const result = state.preview || state.report?.result;
+  bar.hidden = !result;
+  bar.replaceChildren();
+  if (!result) return;
+  const estimate = state.preview
+    ? (state.preview.review?.length ? 'Static estimate needs review' : state.preview.symbolic?.bound || 'Static bound unavailable')
+    : $('prediction-body').querySelector('.big-o')?.textContent || 'Estimate available';
+  const review = result.review?.length || $('prediction-body').querySelector('.score-warning');
+  const summary = el('div', 'results-bar-summary');
+  summary.append(el('strong', '', estimate));
+  if (review) summary.append(el('span', 'results-bar-review', 'Review suggested'));
+  const links = el('div', 'results-bar-links');
+  links.append(button('Evidence', () => openResultTab('evidence')));
+  links.append(button('Optimizations (' + result.findings.length + ')', () => openResultTab('findings')));
+  if (state.report) links.append(button('Model scores', () => {
+    const scores = document.querySelector('.result-scores');
+    scores.tabIndex = -1;
+    scores.focus({preventScroll:true});
+    scores.scrollIntoView({block:'start'});
+  }));
+  bar.append(summary, links);
+}
 function showError(message, line, column) {
   const box = $('analysis-error');
   box.hidden = !message;
@@ -159,7 +248,6 @@ function replaceSource(code, name, sample = null, report = null) {
 function loadExample(example, run = true) {
   replaceSource(example.code, example.file, example);
   state.mode = 'auto';
-  state.tab = 'evidence';
   renderReport();
   if (!run) return;
   if (state.busy) queuedExample = state.assumptionsRevision;
@@ -443,11 +531,16 @@ function renderPrediction(autoplay = false) {
     appendReview(panel, state.preview.review);
     for (const step of (symbolic?.steps || evidence).slice(0, 8)) {
       const line = el('div', 'static-step');
-      line.append(button('Line ' + step.line, () => jumpToLine(step.line), 'ghost line-link'),
+      line.append(button('Line ' + step.line, () => openSourcePreview(step.line), 'ghost line-link'),
         el('span', '', step.detail || step.label));
       panel.append(line);
     }
-    panel.append(button('Run full analysis', () => analyze()));
+    panel.append(button('Run full analysis', () => analyze()),
+      button('Optimizations (' + state.preview.findings.length + ')', () => {
+        state.tab = 'findings';
+        renderDetails();
+        $('tab-findings').focus();
+      }));
     target.replaceChildren(panel);
     return;
   }
@@ -568,7 +661,7 @@ function renderPrediction(autoplay = false) {
 function appendReview(panel, reasons) {
   for (const issue of reasons || []) {
     const row = el('div', 'static-step');
-    row.append(button('Line ' + issue.line, () => jumpToLine(issue.line), 'ghost line-link'), el('span', '', issue.detail));
+    row.append(button('Line ' + issue.line, () => openSourcePreview(issue.line), 'ghost line-link'), el('span', '', issue.detail));
     panel.append(row);
   }
 }
@@ -623,7 +716,7 @@ function costBreakdown(estimate) {
     const rows = el('ul', 'work-stages');
     for (const stage of estimate.work) {
       const row = el('li');
-      row.append(button('Line ' + stage.line, () => jumpToLine(stage.line), 'ghost line-link'),
+      row.append(button('Line ' + stage.line, () => openSourcePreview(stage.line), 'ghost line-link'),
         el('span', '', stage.detail), el('strong', '', stage.kind + ' · ' + stage.bound));
       rows.append(row);
     }
@@ -657,7 +750,7 @@ function explainEstimate(estimate, model) {
   const evidence = el('ul', 'estimate-steps');
   for (const step of estimate.steps) {
     const row = el('li', 'static-step');
-    row.append(button('Line ' + step.line, () => jumpToLine(step.line), 'ghost line-link'), el('span', '', step.detail));
+    row.append(button('Line ' + step.line, () => openSourcePreview(step.line), 'ghost line-link'), el('span', '', step.detail));
     evidence.append(row);
   }
   if (estimate.steps.length) panel.append(evidence);
@@ -695,6 +788,31 @@ function membershipCalculator() {
   return panel;
 }
 
+function renderFindings(panel, result) {
+  const grid = el('div', 'finding-grid');
+  if (!result.findings.length) {
+    panel.append(el('p', 'muted', 'No optimization rules matched this snippet. Rules look for specific patterns such as repeated list membership, sorting inside loops, and list-based queues.'),
+      button('Try repeated membership', () => {
+        replaceSource(EXAMPLES[0].code, EXAMPLES[0].file, EXAMPLES[0]);
+        analyze('preview');
+      }));
+    return;
+  }
+  for (const item of result.findings) {
+    const card = el('article', 'finding');
+    card.append(button('Line ' + item.line, () => openSourcePreview(item.line), 'ghost line-link'), el('h4', '', item.title),
+      el('div', 'before-after', item.before + ' → ' + item.after), el('p', '', item.action));
+    for (const [label, text] of [['Conditions', item.condition], ['Trade-off', item.tradeoff]]) {
+      const detail = el('p');
+      detail.append(el('b', '', label + '. '), text);
+      card.append(detail);
+    }
+    if (item.title === 'Index repeated membership lookups') card.append(membershipCalculator());
+    grid.append(card);
+  }
+  panel.append(grid);
+}
+
 function renderDetails() {
   const panel = $('detail-panel');
   for (const tab of $('detail-tabs').querySelectorAll('button')) {
@@ -704,11 +822,12 @@ function renderDetails() {
   }
   panel.setAttribute('aria-labelledby', 'tab-' + state.tab);
   panel.replaceChildren();
-  if (!state.report) {
-    panel.append(el('p', 'muted', 'Run an analysis to inspect the result.'));
+  const result = state.report?.result || state.preview;
+  const sample = state.sample;
+  if (!result || (!state.report && !['evidence', 'findings'].includes(state.tab))) {
+    panel.append(el('p', 'muted', state.preview ? 'Run full analysis to inspect model details here.' : 'Run an analysis to inspect the result.'));
     return;
   }
-  const { result, sample } = state.report;
   if (state.tab === 'evidence') {
     if (sample) panel.append(el('p', 'example-note', 'Worked example · ' + sample.cost + '. ' + sample.note));
     if (result.symbolic) {
@@ -719,7 +838,7 @@ function renderDetails() {
         el('p', '', estimate.conditions));
       for (const step of estimate.steps) {
         const row = el('div', 'static-step');
-        row.append(button('Line ' + step.line, () => jumpToLine(step.line), 'ghost line-link'), el('span', '', step.detail));
+        row.append(button('Line ' + step.line, () => openSourcePreview(step.line), 'ghost line-link'), el('span', '', step.detail));
         derivation.append(row);
       }
       panel.append(derivation);
@@ -727,7 +846,7 @@ function renderDetails() {
     if (!result.evidence.length) panel.append(el('p', 'muted', 'No loops, recursion or collection operations matched the evidence catalogue.'));
     const list = el('div', 'evidence-list');
     for (const item of result.evidence) {
-      const row = button('', () => jumpToLine(item.line), 'evidence-item');
+      const row = button('', () => openSourcePreview(item.line), 'evidence-item');
       row.dataset.line = item.line;
       row.setAttribute('aria-pressed', String(item.line === state.line));
       const summary = el('span');
@@ -737,23 +856,7 @@ function renderDetails() {
     }
     panel.append(list);
   }
-  if (state.tab === 'findings') {
-    const grid = el('div', 'finding-grid');
-    if (!result.findings.length) panel.append(el('p', 'muted', 'No optimization rules matched this snippet.'));
-    for (const item of result.findings) {
-      const card = el('article', 'finding');
-      card.append(button('Line ' + item.line, () => jumpToLine(item.line), 'ghost line-link'), el('h4', '', item.title),
-        el('div', 'before-after', item.before + ' → ' + item.after), el('p', '', item.action));
-      for (const [label, text] of [['Conditions', item.condition], ['Trade-off', item.tradeoff]]) {
-        const detail = el('p');
-        detail.append(el('b', '', label + '. '), text);
-        card.append(detail);
-      }
-      if (item.title === 'Index repeated membership lookups') card.append(membershipCalculator());
-      grid.append(card);
-    }
-    panel.append(grid);
-  }
+  if (state.tab === 'findings') renderFindings(panel, result);
   if (state.tab === 'models') {
     const grid = el('div', 'branch-grid');
     for (const [key, label] of Object.entries(MODES)) {
@@ -849,7 +952,7 @@ function createResultsTour() {
     }
     function line(block, item, text) {
       const row = el('div', 'tour-line');
-      row.append(button('Line ' + item.line, () => jumpToLine(item.line), 'ghost line-link'), el('span','',text));
+      row.append(button('Line ' + item.line, () => openSourcePreview(item.line), 'ghost line-link'), el('span','',text));
       block.append(row);
     }
     const costs = chapter('Bottlenecks', work.length ? 'Time by operation' : 'No line-level time bound',
@@ -946,8 +1049,10 @@ function renderReport(autoplay = false) {
   $('export-report').disabled = !snapshot;
   $('details-summary').textContent = snapshot
     ? snapshot.result.tokens + ' / 512 tokens · ' + snapshot.result.latency_ms + ' ms · Evidence ' + snapshot.result.evidence.length + ' · Rules ' + snapshot.result.findings.length
-    : 'Inspect evidence and compare the three model branches.';
+    : state.preview ? 'Quick check · Optimization rules matched: ' + state.preview.findings.length
+      : 'Inspect evidence and compare the three model branches.';
   renderPrediction(autoplay);
+  renderResultsBar();
   renderDetails();
   renderHistory();
 }
@@ -1816,6 +1921,8 @@ function route() {
   const hash = location.hash.slice(1);
   const sample = hash.startsWith('example-') ? EXAMPLES.find(item => item.id === hash.slice(8)) : null;
   state.page = Object.hasOwn(ROUTES, hash) ? hash : 'analyzer';
+  presentation.hidden = state.page !== 'analyzer';
+  if (state.page !== 'analyzer') setPresentation(false);
   for (const page of Object.keys(ROUTES)) $('page-' + page).hidden = page !== state.page;
   for (const item of document.querySelectorAll('[data-route]')) {
     if (item.dataset.route === state.page) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
@@ -1844,6 +1951,7 @@ $('collapse').onclick = () => {
   const compact = document.body.classList.toggle('compact');
   $('collapse').setAttribute('aria-expanded', String(!compact));
   refreshCharts();
+  saveLayout();
 };
 function refreshCharts() {
   if (state.page === 'growth') requestAnimationFrame(renderGrowth);
@@ -1907,7 +2015,7 @@ source.addEventListener('input', () => {
   state.line = 0;
   if (state.preview) {
     state.preview = null;
-    renderPrediction();
+    renderReport();
   }
   if (state.sample && source.value !== state.sample.code) {
     state.sample = null;
@@ -1955,7 +2063,58 @@ for (const id of ['fixed-lengths', 'callback-costs']) $(id).addEventListener('in
 });
 const commandMenu = $('command-menu');
 const commandSearch = $('command-search');
+$('presentation').onclick = () => setPresentation(!document.body.classList.contains('presentation'));
+async function checkForUpdates() {
+  if (!state.desktop || !state.key) {
+    toast('Update checks are available in the Windows app.');
+    return;
+  }
+  const dialog = $('update-dialog');
+  const status = $('update-status');
+  const install = $('update-install');
+  const close = $('update-close');
+  const busy = value => {
+    close.disabled = value;
+    install.disabled = value;
+  };
+  dialog.oncancel = event => { if (close.disabled) event.preventDefault(); };
+  status.textContent = 'Checking GitHub for updates…';
+  install.hidden = true;
+  busy(true);
+  dialog.showModal();
+  try {
+    const release = await desktopWorkspace({action:'check_update'});
+    if (!release.available) {
+      status.textContent = 'You’re up to date. Installed version ' + release.current + '.';
+      return;
+    }
+    status.textContent = 'Version ' + release.available + ' is available (' +
+      Math.ceil(release.size / 1024 ** 2) + ' MiB). Installing will close ComplexityLens.';
+    install.hidden = false;
+    install.onclick = async () => {
+      busy(true);
+      status.textContent = 'Downloading and verifying version ' + release.available + '…';
+      try {
+        clearTimeout(draftTimer);
+        await draftWrite;
+        await desktopWorkspace({source:source.value, name:state.name || 'scratch.py'});
+        await desktopWorkspace({action:'install_update', version:release.available});
+        status.textContent = 'Setup is opening. ComplexityLens will close.';
+        install.hidden = true;
+      } catch (error) {
+        status.textContent = error.message;
+        busy(false);
+      }
+    };
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    busy(false);
+  }
+}
 const commands = [
+  ['Check for updates', '', checkForUpdates],
+  ['Reset layout', '', () => { setPresentation(false); applyLayout(null); saveLayout(); }],
   ['Open binary search walkthrough', '', () => $('binary-walkthrough').click()],
   ['Analyze current code', 'Ctrl Enter', () => { location.hash = 'analyzer'; analyze(); }],
   ['Open Python file', 'Ctrl O', () => $('file').click()],
@@ -2003,6 +2162,7 @@ $('detail-tabs').addEventListener('click', event => {
   if (!event.target.dataset.tab) return;
   state.tab = event.target.dataset.tab;
   renderDetails();
+  saveLayout();
 });
 $('detail-tabs').addEventListener('keydown', event => {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
@@ -2298,6 +2458,8 @@ setupGrowth();
 loadExample(EXAMPLES[0], false);
 route();
 const initialDraftRevision = draftRevision;
+const initialLayoutRevision = layoutRevision;
+try { applyLayout(JSON.parse(localStorage.getItem('analyzer-layout'))); } catch {}
 connect().then(async status => {
   if (status.desktop) {
     try {
@@ -2310,6 +2472,11 @@ connect().then(async status => {
       $('draft-status').textContent = 'Draft unavailable';
     }
     state.desktop = true;
+    try {
+      const layout = await desktopWorkspace({action:'read_layout'});
+      if (layoutRevision === initialLayoutRevision) applyLayout(layout);
+      else saveLayout();
+    } catch { /* Keep the current layout if its preferences cannot be read. */ }
     if (draftRevision !== initialDraftRevision && $('draft-status').textContent !== 'Draft restored') scheduleDraft();
   }
   if (!status.desktop && status.ready && state.page === 'analyzer' && !state.report && state.sample && !state.busy) analyze();

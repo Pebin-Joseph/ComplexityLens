@@ -637,3 +637,34 @@
 .film-steps { display:flex; flex-wrap:wrap; gap:6px; padding:6px 0 4px; }
 .film-steps button[aria-pressed=true] { border-color:#a8ceff; color:#dceaff; background:#374563; }
 #page-models .model-bars .prob-track i { transform-origin:left; }
+#analyzer-results-bar:not([hidden]) {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 16px;
+  position:sticky; top:52px; z-index:3; padding:10px 14px;
+  background:var(--white); border:1px solid var(--rule); border-radius:10px; min-width:0;
+}
+.results-bar-summary, .results-bar-links { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; min-width:0; }
+.results-bar-summary strong { color:var(--violet-dark); overflow-wrap:anywhere; }
+.results-bar-review { font-size:12px; color:var(--ink); }
+#detail-tabs button, .result-scores { scroll-margin-top:145px; }
+#source-preview { width:min(660px, calc(100vw - 30px)); }
+#source-preview-title { margin:0; font-size:17px; }
+#source-preview-code { background:var(--layer, var(--bg)); padding:8px 0; }
+.source-preview-line { display:flex; gap:12px; min-width:max-content; padding:4px 12px; }
+.source-preview-line .scene-code-number { color:var(--muted); flex:none; }
+.source-preview-current { background:var(--lavender); box-shadow:inset 3px 0 var(--violet); }
+.presentation .shell { grid-template-columns:minmax(0, 1fr); }
+.presentation .rail, .presentation #collapse { display:none; }
+.presentation #page-analyzer .hero { display:none; }
+.presentation #page-analyzer .code-input :is(pre, textarea) { font-size:15px; }
+.presentation #page-analyzer .big-o { font-size:clamp(28px, 4.2vw, 54px); }
+.presentation #page-analyzer .scene-transport button,
+.presentation #page-analyzer .scene-stage,
+.presentation .scene-dialog .scene-transport button,
+.presentation .scene-dialog .scene-stage { min-height:40px; font-size:13px; }
+@media(max-width:650px), (max-height:530px) {
+  #analyzer-results-bar:not([hidden]) { position:static; }
+  #detail-tabs button, .result-scores { scroll-margin-top:65px; }
+}
+
+#update-dialog { width:min(480px, calc(100vw - 32px)); }
+#update-status { margin-block:12px 18px; overflow-wrap:anywhere; }
