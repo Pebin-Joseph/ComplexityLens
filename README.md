@@ -6,7 +6,7 @@
 
 A local complexity workbench combining CodeBERT, Python syntax analysis, and interactive experiments.
 
-[![Download for Windows](https://img.shields.io/badge/Download-Windows%20v2.0.8-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.8/ComplexityLens-Setup-x64.exe)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows%20v2.0.9-48cce0?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.9/ComplexityLens-Setup-x64.exe)
 
 [Installation](#run-the-windows-app) · [Features](#features) · [How it works](#how-it-works) · [Model card](#model-card) · [Research and evaluation](EVALUATION.md)
 
@@ -43,6 +43,8 @@ Use the model selector in **Model Lab** to switch the confusion matrix between b
 
 The sidebar groups pages under **Analyze**, **Learn**, and **Evaluate**. Start with **Analyzer** for the estimate and supporting evidence, or open **Project Guide** for the four-minute demo.
 
+![Function Explorer showing the parsed functions and source preview](docs/images/function-explorer.png)
+
 ## Features
 
 **Quick check** shows supported static bounds and source evidence without loading the neural model. **Analyze code** loads CodeBERT on its first use and reuses the model for later runs. Recent identical submissions reuse their full result during the current app session.
@@ -68,7 +70,7 @@ Python source is encoded by a locally stored CodeBERT model and analyzed as a sy
 
 ## Run the Windows app
 
-Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.8/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
+Download [ComplexityLens Studio Setup for Windows x64](https://github.com/Pebin-Joseph/ComplexityLens/releases/download/v2.0.9/ComplexityLens-Setup-x64.exe) and open it on Windows 10 or 11. Setup installs for your account and creates desktop and Start menu shortcuts. To upgrade, close ComplexityLens and run the newer setup over your existing copy. Your saved draft and layout stay in your user profile. If WebView2 is missing, setup needs internet access to install it. Analysis runs offline. To remove the app, use Windows Settings → Apps. Your editor draft stays under %LOCALAPPDATA%\ComplexityLens.
 
 ### Windows performance
 

@@ -10,12 +10,12 @@ InstallDir "$LOCALAPPDATA\Programs\ComplexityLens"
 RequestExecutionLevel user
 SetCompressor zlib
 ManifestDPIAware true
-VIProductVersion "2.0.8.0"
+VIProductVersion "2.0.9.0"
 VIAddVersionKey "ProductName" "ComplexityLens Studio"
 VIAddVersionKey "FileDescription" "ComplexityLens Studio Setup"
-VIAddVersionKey "FileVersion" "2.0.8"
+VIAddVersionKey "FileVersion" "2.0.9"
 VIAddVersionKey "LegalCopyright" "ComplexityLens contributors"
-!define MUI_WELCOMEPAGE_TEXT "Install ComplexityLens Studio for your Windows account. Python and the local analysis model are included.$\r$\n$\r$\nSetup will download Microsoft WebView2 if it is missing. Close ComplexityLens before continuing."
+!define MUI_WELCOMEPAGE_TEXT "Install ComplexityLens Studio for your Windows account. Python and the local analysis model are included.$\r$\n$\r$\nSetup will download Microsoft WebView2 if it is missing. If ComplexityLens is already installed, setup upgrades it in place. Your saved work and layout are kept."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\ComplexityLens.exe"
@@ -32,6 +32,20 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+Function CheckAppClosed
+  IfFileExists "$INSTDIR\ComplexityLens.exe" 0 done
+  retry:
+  ; Check write access without changing the installed executable.
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\ComplexityLens.exe", i 0x40000000, i 7, p 0, i 3, i 0x80, p 0) p .r0'
+  ${If} $0 != -1
+    System::Call 'kernel32::CloseHandle(p r0)'
+    Goto done
+  ${EndIf}
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Setup cannot replace ComplexityLens. Close the app and click Retry. You do not need to uninstall it." /SD IDCANCEL IDRETRY retry
+  SetErrorLevel 2
+  Abort
+  done:
+FunctionEnd
 Function CheckRuntime
   ReadRegStr $0 HKCU "${EDGE}" "pv"
   ${If} $0 == ""
@@ -56,13 +70,21 @@ Section
       Abort
     ${EndIf}
   ${EndIf}
+  Call CheckAppClosed
   SetOutPath "$INSTDIR"
+  SetOverwrite on
+  ClearErrors
   File /r "dist\ComplexityLens\*"
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "Setup could not copy all application files. Close ComplexityLens and run setup again." /SD IDOK
+    SetErrorLevel 3
+    Abort
+  ${EndIf}
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\ComplexityLens Studio.lnk" "$INSTDIR\ComplexityLens.exe"
   CreateShortcut "$DESKTOP\ComplexityLens Studio.lnk" "$INSTDIR\ComplexityLens.exe"
   WriteRegStr HKCU "${KEY}" "DisplayName" "ComplexityLens Studio"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.8"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.9"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\ComplexityLens.exe"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
