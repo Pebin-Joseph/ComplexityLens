@@ -1,12 +1,14 @@
 """Opt-in download of the official ComplexityLens Windows installer."""
 
 from contextlib import contextmanager
+import base64
 import hashlib
 import logging
 import os
 import json
 import re
 import subprocess
+import sys
 import threading
 import time
 from tempfile import NamedTemporaryFile
@@ -76,8 +78,11 @@ class Updater:
         self.directory = directory
         self.close = close
         self.lock = threading.Lock()
+        self.progress = {'phase': 'idle', 'received': 0, 'total': 0}
 
     def __call__(self, body):
+        if body['action'] == 'update_progress':
+            return self.progress.copy()
         if not self.lock.acquire(blocking=False):
             raise InputError('An update check or download is already running.')
         try:
@@ -87,10 +92,13 @@ class Updater:
                             size=release and release['size'])
             if not release or release['version'] != body.get('version'):
                 raise InputError('The available version changed. Check for updates again.')
+            self.progress = {'phase': 'downloading', 'received': 0, 'total': release['size']}
             self.download_and_launch(release)
+            self.progress = dict(self.progress, phase='installing')
             threading.Timer(1.0, self.close).start()
             return {'launched': True}
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            self.progress = dict(self.progress, phase='failed')
             logging.warning('Update failed: %s', error)
             raise InputError('Could not download or verify the update. Please try again.') from error
         finally:
@@ -109,11 +117,48 @@ class Updater:
                     received += len(chunk)
                     if received > release['size'] or time.monotonic() > deadline:
                         raise ValueError('Unexpected download size or duration')
+                    self.progress = dict(self.progress, received=received)
                     digest.update(chunk)
                     output.write(chunk)
             if received != release['size'] or digest.hexdigest() != release['sha256']:
                 raise ValueError('Installer does not match release metadata')
-            subprocess.Popen([str(path)], cwd=self.directory)
+            self.install_and_restart(path)
         except Exception:
             path.unlink(missing_ok=True)
             raise
+
+    def install_and_restart(self, installer):
+        """Hand off the silent install to a process that survives the app closing."""
+        powershell = (Path(os.environ.get('SystemRoot', r'C:\Windows')) /
+                      'System32/WindowsPowerShell/v1.0/powershell.exe')
+
+        def literal(value):
+            return "'" + str(value).replace("'", "''") + "'"
+
+        exe = Path(sys.executable)
+        profile = self.directory.parent
+        restart_args = subprocess.list2cmdline(['--data-dir', str(profile)])
+        outcome = literal(profile / 'update-result.json')
+        script = f"""
+$ErrorActionPreference = 'Stop'
+$parent = Get-Process -Id {os.getpid()} -ErrorAction SilentlyContinue
+if ($parent -and !$parent.WaitForExit(45000)) {{
+    ConvertTo-Json -InputObject @{{ok=$false; message='Close ComplexityLens and try the update again.'}} -Compress |
+        Set-Content -LiteralPath {outcome} -Encoding UTF8
+    exit 1
+}}
+try {{
+    $setup = Start-Process -FilePath {literal(installer)} -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
+    if ($setup.ExitCode -ne 0) {{ throw "Setup exited with code $($setup.ExitCode)." }}
+    $result = @{{ok=$true; message='ComplexityLens updated successfully.'}}
+}} catch {{
+    $result = @{{ok=$false; message="Update setup failed. $($_.Exception.Message)"}}
+}}
+$result | ConvertTo-Json -Compress | Set-Content -LiteralPath {outcome} -Encoding UTF8
+Remove-Item -LiteralPath {literal(installer)} -ErrorAction SilentlyContinue
+$env:PYINSTALLER_RESET_ENVIRONMENT = '1'
+Start-Process -FilePath {literal(exe)} -ArgumentList {literal(restart_args)} -WorkingDirectory {literal(exe.parent)}
+"""
+        encoded = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+        subprocess.Popen([str(powershell), '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+                         creationflags=subprocess.CREATE_NO_WINDOW)

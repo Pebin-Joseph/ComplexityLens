@@ -2086,6 +2086,8 @@ async function checkForUpdates() {
   const status = $('update-status');
   const install = $('update-install');
   const close = $('update-close');
+  const progress = $('update-progress');
+  progress.hidden = true;
   const busy = value => {
     close.disabled = value;
     install.disabled = value;
@@ -2102,19 +2104,43 @@ async function checkForUpdates() {
       return;
     }
     status.textContent = 'Version ' + release.available + ' is available (' +
-      Math.ceil(release.size / 1024 ** 2) + ' MiB). Installing will close ComplexityLens.';
+      Math.ceil(release.size / 1024 ** 2) + ' MiB). ComplexityLens will restart after installing.';
     install.hidden = false;
     install.onclick = async () => {
       busy(true);
-      status.textContent = 'Downloading and verifying version ' + release.available + '…';
+      status.textContent = 'Preparing download…';
+      progress.value = 0;
+      progress.hidden = false;
+      let polling = true;
+      const reportProgress = async () => {
+        while (polling) {
+          try {
+            const update = await desktopWorkspace({action:'update_progress'});
+            if (polling && update.phase === 'downloading' && update.total) {
+              const percent = Math.floor(update.received / update.total * 100);
+              progress.value = percent;
+              status.textContent = percent === 100 ? 'Verifying the installer…' :
+                'Downloading ' + release.available + ' · ' + percent + '%';
+            }
+          } catch { /* The install request reports failures. */ }
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+      };
+      reportProgress();
       try {
         clearTimeout(draftTimer);
         await draftWrite;
+        await layoutWrite.catch(() => {});
+        await desktopWorkspace({action:'write_layout', ...currentLayout()});
         await desktopWorkspace({source:source.value, name:state.name || 'scratch.py'});
         await desktopWorkspace({action:'install_update', version:release.available});
-        status.textContent = 'Setup is opening. ComplexityLens will close.';
+        polling = false;
+        progress.value = 100;
+        status.textContent = 'Installing the update. ComplexityLens will restart.';
         install.hidden = true;
       } catch (error) {
+        polling = false;
+        progress.hidden = true;
         status.textContent = error.message;
         busy(false);
       }
@@ -2485,6 +2511,9 @@ connect().then(async status => {
       $('draft-status').textContent = 'Draft unavailable';
     }
     state.desktop = true;
+    desktopWorkspace({action:'read_update_result'}).then(result => {
+      if (result.message) toast(result.message);
+    }).catch(() => {});
     try {
       const layout = await desktopWorkspace({action:'read_layout'});
       if (layoutRevision === initialLayoutRevision) applyLayout(layout);

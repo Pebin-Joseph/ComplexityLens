@@ -159,7 +159,7 @@
   </dialog>
   <dialog id="update-dialog" class="scene-dialog" aria-labelledby="update-title">
     <h2 id="update-title">Check for updates</h2>
-    <p id="update-status" role="status"></p>
+    <p id="update-status" role="status"></p><progress id="update-progress" aria-label="Update download progress" max="100" hidden></progress>
     <div class="scene-header">
       <button id="update-install" type="button" class="button primary" hidden>Download and install</button>
       <form method="dialog"><button id="update-close" class="button" type="submit">Close</button></form>

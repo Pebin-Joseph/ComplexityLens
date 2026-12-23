@@ -40,7 +40,7 @@ class Workspace:
         self.lock = threading.Lock()
 
     def __call__(self, body):
-        if body.get('action') in ('check_update', 'install_update'):
+        if body.get('action') in ('check_update', 'install_update', 'update_progress'):
             if not hasattr(self, 'updater'):
                 raise InputError('Updates are available in the Windows setup build.')
             return self.updater(body)
@@ -55,6 +55,14 @@ class Workspace:
                     raise InputError('Invalid layout preferences.')
                 self.write(path, {'tab': tab, 'compact': compact})
                 return {}
+            if action == 'read_update_result':
+                path = self.path.with_name('update-result.json')
+                try:
+                    return json.loads(path.read_text(encoding='utf-8-sig'))
+                except (FileNotFoundError, ValueError):
+                    return {}
+                finally:
+                    path.unlink(missing_ok=True)
             if action == 'read':
                 return self.read(self.path)
             code, name = body.get('source'), body.get('name')
