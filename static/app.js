@@ -996,6 +996,57 @@ function download(name, value, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const libraryMotionPreference = matchMedia('(prefers-reduced-motion: reduce)');
+const exampleCards = new Map();
+let outlineButtons = [];
+let libraryMotionPromise;
+let libraryMotionController;
+let libraryMotionPage;
+let libraryMotionRevision = 0;
+const libraryEffects = new Set();
+
+function loadLibraryMotion() {
+  return libraryMotionPromise ||= import('/library-motion.js').catch(() => null);
+}
+
+function playLibraryEntrance(motion, nodes) {
+  nodes.slice(0, 8).forEach((node, index) => {
+    const effect = motion.animate(node, {opacity:[0, 1], translate:['0 6px','0 0']}, {
+      duration:.18, delay:index * .018, ease:[.2,.7,.3,1]
+    });
+    libraryEffects.add(effect);
+    const release = () => libraryEffects.delete(effect);
+    Promise.resolve(effect).then(release, release);
+  });
+}
+
+async function syncLibraryMotion() {
+  const revision = ++libraryMotionRevision;
+  libraryMotionController?.destroy();
+  libraryMotionController = null;
+  for (const effect of libraryEffects) effect.cancel();
+  libraryEffects.clear();
+  const page = state.page;
+  const entering = libraryMotionPage !== page;
+  libraryMotionPage = page;
+  const list = page === 'examples' ? $('example-grid') : page === 'functions' ? $('outline-list') : null;
+  if (!list || document.hidden || libraryMotionPreference.matches) return;
+  const motion = await loadLibraryMotion();
+  if (!motion || revision !== libraryMotionRevision) return;
+  libraryMotionController = motion.autoAnimate(list, {duration:180, easing:'cubic-bezier(.2,.7,.3,1)', animations:{remove:false}});
+  if (page === 'examples' && entering) playLibraryEntrance(motion, [...list.children]);
+}
+
+libraryMotionPreference.addEventListener('change', syncLibraryMotion);
+document.addEventListener('visibilitychange', syncLibraryMotion);
+
+function updateLibraryList(list, items) {
+  const keep = new Set(items);
+  for (const node of [...list.children]) if (!keep.has(node)) node.remove();
+  items.forEach((node, index) => {
+    if (list.children[index] !== node) list.insertBefore(node, list.children[index] || null);
+  });
+}
 function renderExamples() {
   const filters = $('example-filters');
   filters.replaceChildren();
@@ -1009,15 +1060,17 @@ function renderExamples() {
     filters.append(filter);
   }
   const grid = $('example-grid');
-  grid.replaceChildren();
-  for (const sample of EXAMPLES.filter(item => state.filter === 'All examples' || item.group === state.filter)) {
+  const cards = EXAMPLES.filter(item => state.filter === 'All examples' || item.group === state.filter).map(sample => {
+    if (exampleCards.has(sample.id)) return exampleCards.get(sample.id);
     const card = el('article', 'card example-card');
     const heading = el('div', 'example-top');
     heading.append(el('span', '', sample.group), el('span', 'tag violet', sample.cost));
     card.append(heading, el('h3', '', sample.name), el('p', '', sample.note),
       el('code', 'example-code', sample.code.split('\n')[0]), link('Open in analyzer →', '#example-' + sample.id, 'button button-small'));
-    grid.append(card);
-  }
+    exampleCards.set(sample.id, card);
+    return card;
+  });
+  updateLibraryList(grid, cards);
 }
 
 function canvasContext(canvas) {
@@ -1731,6 +1784,7 @@ function route() {
     loadExample(sample);
   }
   if (state.page === 'examples') renderExamples();
+  syncLibraryMotion();
   if (state.page === 'growth') requestAnimationFrame(renderGrowth);
   if (state.page === 'models') {
     if (state.evaluation) renderEvaluation(); else loadEvaluation();
@@ -2103,6 +2157,7 @@ function invalidateOutline() {
   outlineVersion++;
   outlineSelection = null;
   $('outline-preview').hidden = true;
+  outlineButtons = [];
   $('outline-list').replaceChildren();
   $('outline-filter-label').hidden = true;
   $('outline-filter').value = '';
@@ -2113,6 +2168,7 @@ async function readOutline(line) {
   $('outline-preview').hidden = true;
   outlineSelection = null;
   if (line === undefined) {
+    outlineButtons = [];
     $('outline-list').replaceChildren();
     $('outline-filter').value = '';
     $('outline-filter-label').hidden = true;
@@ -2129,7 +2185,8 @@ async function readOutline(line) {
     if (line === undefined) {
       $('outline-message').textContent = data.functions.length ? 'Choose a function or method.' : 'No function definitions found.';
       $('outline-filter-label').hidden = data.functions.length < 2;
-      for (const entry of data.functions) $('outline-list').append(button(entry.name + ' · L' + entry.definition, () => readOutline(entry.definition)));
+      outlineButtons = data.functions.map(entry => button(entry.name + ' · L' + entry.definition, () => readOutline(entry.definition)));
+      updateLibraryList($('outline-list'), outlineButtons);
     } else {
       outlineSelection = data;
       $('outline-message').textContent = '';
@@ -2138,6 +2195,13 @@ async function readOutline(line) {
       $('outline-location').textContent = outlineName + ' · original lines ' + data.start + '–' + data.end +
         (data.reformatted ? ' · reformatted from the syntax tree' : '') + '. Analysis uses this function in isolation.';
       $('outline-code').textContent = data.source;
+      if (state.page === 'functions' && !document.hidden && !libraryMotionPreference.matches) {
+        const motion = await loadLibraryMotion();
+        if (motion && version === outlineVersion && state.page === 'functions' &&
+            !document.hidden && !libraryMotionPreference.matches) {
+          playLibraryEntrance(motion, [$('outline-preview')]);
+        }
+      }
     }
   } catch (error) {
     if (version === outlineVersion) $('outline-message').textContent = error.message;
@@ -2155,9 +2219,9 @@ $('outline-editor').addEventListener('click', openEditorOutline);
 $('outline-source').addEventListener('input', invalidateOutline);
 $('outline-filter').addEventListener('input', event => {
   const query = event.target.value.trim().toLowerCase();
-  const buttons = Array.from($('outline-list').children);
-  buttons.forEach(item => { item.hidden = !item.textContent.toLowerCase().includes(query); });
-  $('outline-message').textContent = buttons.some(item => !item.hidden) ? 'Choose a function or method.' : 'No function names match.';
+  const buttons = outlineButtons.filter(item => item.textContent.toLowerCase().includes(query));
+  updateLibraryList($('outline-list'), buttons);
+  $('outline-message').textContent = buttons.length ? 'Choose a function or method.' : 'No function names match.';
 });
 $('outline-run').addEventListener('click', () => readOutline());
 $('outline-upload').addEventListener('click', () => $('outline-file').click());

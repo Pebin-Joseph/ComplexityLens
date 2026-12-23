@@ -33,6 +33,7 @@ WARNINGS = [
     'NP-hard* is the benchmark’s np label. A prediction in this category does not establish NP-hardness or an exponential bound.',
 ]
 FILES = {'/': 'static/index.html', '/app.css': 'static/app.css', '/app.js': 'static/app.js',
+         '/library-motion.js': 'static/library-motion.js',
          '/analysis-scene.js': 'static/analysis-scene.js',
          '/examples.js': 'static/examples.js', '/workspace.css': 'static/workspace.css'}
 
