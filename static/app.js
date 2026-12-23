@@ -1677,7 +1677,11 @@ function setupGrowth() {
     checkbox.addEventListener('change', () => {
       if (checkbox.checked) selectedCurves.add(index); else selectedCurves.delete(index);
       renderGrowth();
+      animateLab('growth', [label, $('growth-legend')], () => ({opacity:[.7, 1]}), .16);
     });
+  });
+  $('growth-size').addEventListener('change', () => {
+    animateLab('growth', [$('growth-value')], () => ({scale:[.96,1], opacity:[.75,1]}), .16);
   });
   let pending = false;
   $('growth-size').addEventListener('input', () => {
@@ -1712,7 +1716,7 @@ function resultJumps(label, headings) {
   }
   return nav;
 }
-async function animateLab(page, nodes, frames, duration = .2) {
+async function animateLab(page, nodes, frames, duration = .2, stagger = 0) {
   if (state.page !== page || document.hidden || libraryMotionPreference.matches) return;
   const revision = libraryMotionRevision;
   const motion = await loadLibraryMotion();
@@ -1721,7 +1725,7 @@ async function animateLab(page, nodes, frames, duration = .2) {
     if (!node.isConnected) continue;
     const keyframes = frames(node, index);
     if (!keyframes) continue;
-    const effect = motion.animate(node, keyframes, {duration, ease:[.2,.7,.3,1]});
+    const effect = motion.animate(node, keyframes, {duration, delay:index * stagger, ease:[.2,.7,.3,1]});
     libraryEffects.add(effect);
     const release = () => libraryEffects.delete(effect);
     Promise.resolve(effect).then(release, release);
@@ -1917,6 +1921,13 @@ async function loadEvaluation() {
   }
 }
 
+const guideMotion = new IntersectionObserver(entries => {
+  const stage = entries[0];
+  if (!stage?.isIntersecting || state.page !== 'guide' || document.hidden) return;
+  guideMotion.unobserve(stage.target);
+  animateLab('guide', [...stage.target.querySelectorAll('.pipeline > *')],
+    () => ({opacity:[.65,1], translate:['0 5px','0 0']}), .24, .025);
+}, {threshold:.25});
 function route() {
   const hash = location.hash.slice(1);
   const sample = hash.startsWith('example-') ? EXAMPLES.find(item => item.id === hash.slice(8)) : null;
@@ -1934,6 +1945,8 @@ function route() {
   }
   if (state.page === 'examples') renderExamples();
   syncLibraryMotion();
+  guideMotion.disconnect();
+  if (state.page === 'guide') guideMotion.observe(document.querySelector('.guide-pipeline'));
   if (state.page === 'growth') requestAnimationFrame(renderGrowth);
   if (state.page === 'models') {
     if (state.evaluation) renderEvaluation(); else loadEvaluation();

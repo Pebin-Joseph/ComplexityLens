@@ -15,7 +15,7 @@ from pathlib import Path
 
 from app import InputError
 
-VERSION = '2.0.10'
+VERSION = '2.0.11'
 REPOSITORY = 'Pebin-Joseph/ComplexityLens'
 SETUP = 'ComplexityLens-Setup-x64.exe'
 MAX_SIZE = 512 * 1024 * 1024
