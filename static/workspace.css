@@ -617,3 +617,19 @@
 .pair-details > :is(h3, h4, p, pre) { margin:0; }
 .pair-details h4 { font-size:14px; font-weight:650; }
 :root[data-theme=night] #page-experiments #pair-results .pair-details > h3 { margin:0; }
+
+.result-jumps { display:flex; flex-wrap:wrap; gap:7px; min-width:0; }
+.result-jump-target { scroll-margin-top:72px; }
+.pair-result-heading {
+  position:sticky; top:52px; z-index:2; background:var(--white);
+  padding-block:8px; border-bottom:1px solid var(--rule);
+}
+.pair-result-heading .result-jumps { margin-top:7px; }
+.pair-details .result-jump-target { scroll-margin-top:190px; }
+.diff-key { display:flex; flex-wrap:wrap; gap:8px 18px; }
+.diff-key span, .diff-marker { font-weight:700; }
+.diff-marker { border-bottom:1px solid currentColor; }
+@media(max-height:440px) {
+  .pair-result-heading { position:static; }
+  .pair-details .result-jump-target { scroll-margin-top:72px; }
+}

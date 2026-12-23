@@ -1523,6 +1523,19 @@ function heading(title, subtitle, end) {
   return wrap;
 }
 
+function resultJumps(label, headings) {
+  const nav = el('nav', 'result-jumps');
+  nav.setAttribute('aria-label', label);
+  for (const heading of headings) {
+    heading.tabIndex = -1;
+    heading.classList.add('result-jump-target');
+    nav.append(button(heading.textContent, () => {
+      heading.focus({preventScroll:true});
+      heading.scrollIntoView({block:'start'});
+    }, 'button button-small'));
+  }
+  return nav;
+}
 function renderEvaluation() {
   const card = state.evaluation;
   if (!card) return;
@@ -1689,6 +1702,8 @@ function renderEvaluation() {
     studies.append(block);
   }
   if (studies.childElementCount === 1) studies.remove();
+  const jumpGroups = [metrics, studies, methodology].filter(group => group.isConnected);
+  comparison.after(resultJumps('Model Lab sections', jumpGroups.map(group => group.firstElementChild)));
 }
 
 async function loadEvaluation() {
@@ -1944,6 +1959,14 @@ const pairs = [
 let pairRevision = 0;
 let editorBaseline = null;
 
+function changedLine(kind, symbol, text) {
+  const line = el('span', 'diff-' + kind);
+  const marker = el('span', 'diff-marker', symbol);
+  marker.setAttribute('aria-hidden', 'true');
+  line.append(marker, el('span', 'sr-only', kind === 'added' ? 'Added: ' : 'Removed: '), ' ' + text + '\n');
+  return line;
+}
+
 function codeDiff(original, variant) {
   const a = original.split('\n'), b = variant.split('\n');
   if (a.length * b.length > 250000) return el('p', '', 'Line highlighting is available for smaller pairs. Both full versions appear in the editors above.');
@@ -1961,9 +1984,9 @@ function codeDiff(original, variant) {
       i++;
       j++;
     } else if (i < a.length && (j === b.length || matches[i + 1][j] >= matches[i][j + 1])) {
-      diff.append(el('span', 'diff-removed', '− ' + a[i++] + '\n'));
+      diff.append(changedLine('removed', '−', a[i++]));
     } else {
-      diff.append(el('span', 'diff-added', '+ ' + b[j++] + '\n'));
+      diff.append(changedLine('added', '+', b[j++]));
     }
   }
   return diff;
@@ -2006,8 +2029,10 @@ async function comparePair() {
     const [a, b] = await Promise.all(codes.map((code, index) => analyzeVersion(code, index ? 'Variant' : 'Original')));
     if (revision !== pairRevision) return;
     const guided = pair && codes[0] === pair.a && codes[1] === pair.b;
-    panel.replaceChildren(el('h3', '', guided ? (guess === pair.answer ? 'Prediction matched' : 'Prediction differed') : 'Custom comparison'),
-      el('p', '', guided ? pair.answer + '. ' + pair.reason : 'Your prediction was “' + guess + '”. Review the two bounds with their input definitions and assumptions.'));
+    const outcome = el('h3', '', guided ? (guess === pair.answer ? 'Prediction matched' : 'Prediction differed') : 'Custom comparison');
+    const resultHeading = el('header', 'pair-result-heading');
+    resultHeading.append(outcome);
+    panel.replaceChildren(resultHeading, el('p', '', guided ? pair.answer + '. ' + pair.reason : 'Your prediction was “' + guess + '”. Review the two bounds with their input definitions and assumptions.'));
     const highlights = el('section', 'pair-highlights');
     const describe = result => result.symbolic ? result.symbolic.bound + ' ' + Object.entries(result.symbolic.inputs).map(([key, value]) => key + ' = ' + value).join(', ') : 'Outside supported patterns';
     highlights.append(table(['Result', 'Original', 'Variant'], [
@@ -2018,18 +2043,23 @@ async function comparePair() {
     for (const condition of conditions) highlights.append(el('p', '', condition));
     panel.append(highlights);
     const details = el('section', 'lab-group pair-details');
-    details.append(el('h3', '', 'Comparison details'),
-      el('h4', '', 'Code changes'), codeDiff(...codes));
+    const changesHeading = el('h4', '', 'Code changes');
+    const sensitivityHeading = el('h4', '', 'Model sensitivity');
+    const structureHeading = el('h4', '', 'Structural changes');
+    const diffKey = el('p', 'diff-key');
+    diffKey.append(el('span', '', '+ Added'), el('span', '', '− Removed'));
+    details.append(el('h3', '', 'Comparison details'), changesHeading, diffKey, codeDiff(...codes));
+    resultHeading.append(resultJumps('Experiment result sections', [changesHeading, sensitivityHeading, structureHeading]));
     const rows = Object.entries(MODES).map(([key, name]) => {
       const left = a.models[key], right = b.models[key];
       const shift = left.probabilities.reduce((sum, p, i) => sum + Math.abs(p - right.probabilities[i]), 0) / 2;
       return [name, left.label, right.label, percent(shift, 2)];
     });
-    details.append(el('h4', '', 'Model sensitivity'), table(['Branch', 'Original class', 'Variant class', 'Score shift'], rows),
+    details.append(sensitivityHeading, table(['Branch', 'Original class', 'Variant class', 'Score shift'], rows),
       el('p', '', 'Score shift is total variation distance across the seven class scores. Zero means identical distributions. A branch can change its scores while keeping the same top class.'));
     if (a.token_ast && b.token_ast) details.append(el('p', '', 'Token + AST classification · ' + a.token_ast + ' → ' + b.token_ast));
     const changes = Object.keys(a.features).filter(key => a.features[key] !== b.features[key]);
-    details.append(el('h4', '', 'Structural changes'));
+    details.append(structureHeading);
     details.append(changes.length ? table(['AST feature', 'Original', 'Variant'], changes.map(key => [key, a.features[key], b.features[key]])) : el('p', '', 'All 45 AST features matched.'));
     panel.append(details, button('Download experiment', () => download('complexitylens-experiment.json', JSON.stringify({ original: {source: codes[0], analysis: a}, variant: {source: codes[1], analysis: b}, prediction: guess, reference: guided ? pair.reason : null }, null, 2), 'application/json')));
   } catch (error) {
