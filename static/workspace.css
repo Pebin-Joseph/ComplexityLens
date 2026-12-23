@@ -633,3 +633,7 @@
   .pair-result-heading { position:static; }
   .pair-details .result-jump-target { scroll-margin-top:72px; }
 }
+
+.film-steps { display:flex; flex-wrap:wrap; gap:6px; padding:6px 0 4px; }
+.film-steps button[aria-pressed=true] { border-color:#a8ceff; color:#dceaff; background:#374563; }
+#page-models .model-bars .prob-track i { transform-origin:left; }

@@ -286,6 +286,13 @@ function analysisFilm(trace, prediction, autoplay) {
   header.append(stage, replay);
   panel.append(header, canvas);
   const captions = ['Python source', 'Python tokens', 'AST · sample', 'Neural connections · schematic', 'Prediction'];
+  const steps = el('div', 'film-steps');
+  steps.setAttribute('role', 'group');
+  steps.setAttribute('aria-label', 'Analysis replay stages');
+  const stepButtons = ['Source', 'Tokens', 'Syntax tree', 'Network', 'Prediction'].map((name, index) =>
+    button(name, () => seek(index), 'button button-small'));
+  steps.append(...stepButtons);
+  panel.append(steps);
   const layers = [3, 4, 2, 1];
   const network = [];
   const edges = [];
@@ -311,13 +318,20 @@ function analysisFilm(trace, prediction, autoplay) {
   const tokens = trace.words.map((word, i) => [(.5 + i % 4) / 4, i < 4 ? .31 : .69, word]);
   const sourceLines = trace.lines.map((line, i) => [.5, .25 + i * .25, line]);
   const scenes = [sourceLines, tokens, tree, network, [[.5, .5, prediction]]];
-  let frame, started, layout, settledStage;
+  let frame, started, layout, settledStage, selectedStage;
+  function seek(index) {
+    cancelAnimationFrame(frame);
+    selectedStage = index;
+    settledStage = undefined;
+    replay.textContent = 'Replay';
+    draw(performance.now());
+  }
   function draw(time) {
     if (!panel.isConnected || !canvas.offsetWidth) return;
     // Hold still frames without repainting the canvas until the next transition.
     const elapsedStage = Math.max(0, time - started);
     const hold = elapsedStage % 800 < 425 && elapsedStage < 2400;
-    if (hold && !reduced.matches && layout && Math.round(layout.width) === canvas.offsetWidth &&
+    if (selectedStage === undefined && hold && !reduced.matches && layout && Math.round(layout.width) === canvas.offsetWidth &&
         settledStage === Math.floor(elapsedStage / 800)) {
       frame = requestAnimationFrame(draw);
       return;
@@ -325,13 +339,16 @@ function analysisFilm(trace, prediction, autoplay) {
     if (!layout || Math.round(layout.width) !== canvas.offsetWidth) layout = canvasContext(canvas);
     if (!layout) return;
     const {ctx, width, height} = layout;
-    const elapsed = reduced.matches ? 4000 : elapsedStage;
+    const elapsed = selectedStage !== undefined ? selectedStage * 800 : reduced.matches ? 4000 : elapsedStage;
     const index = Math.min(4, Math.floor(elapsed / 800));
     const next = Math.min(4, index + 1);
     const progress = Math.max(0, (elapsed % 800 - 425) / 375);
     const mix = progress * progress * (3 - 2 * progress);
     const caption = captions[mix < .5 ? index : next];
-    if (stage.textContent !== caption) stage.textContent = caption;
+    if (stage.textContent !== caption) {
+      stage.textContent = caption;
+      stepButtons.forEach((control, i) => control.setAttribute('aria-pressed', String(captions[i] === caption)));
+    }
     ctx.clearRect(0, 0, width, height);
     const from = scenes[index], to = scenes[next];
     const points = Array.from({length:Math.max(from.length, to.length)}, (_, i) => {
@@ -382,12 +399,13 @@ function analysisFilm(trace, prediction, autoplay) {
     settledStage = mix === 0 ? index : undefined;
     layer(index, index === 4 ? 1 : 1-mix);
     if (index < 4) layer(next,mix);
-    if (index < 4) frame = requestAnimationFrame(draw);
+    if (index < 4 && selectedStage === undefined && !reduced.matches) frame = requestAnimationFrame(draw);
     else replay.textContent = 'Replay';
   }
   function start() {
     cancelAnimationFrame(frame);
     settledStage = undefined;
+    selectedStage = undefined;
     started = performance.now();
     replay.textContent = 'Restart';
     frame = requestAnimationFrame(draw);
@@ -1589,7 +1607,22 @@ function resultJumps(label, headings) {
   }
   return nav;
 }
-function renderEvaluation() {
+async function animateLab(page, nodes, frames, duration = .2) {
+  if (state.page !== page || document.hidden || libraryMotionPreference.matches) return;
+  const revision = libraryMotionRevision;
+  const motion = await loadLibraryMotion();
+  if (!motion || revision !== libraryMotionRevision || document.hidden || libraryMotionPreference.matches) return;
+  for (const [index, node] of nodes.entries()) {
+    if (!node.isConnected) continue;
+    const keyframes = frames(node, index);
+    if (!keyframes) continue;
+    const effect = motion.animate(node, keyframes, {duration, ease:[.2,.7,.3,1]});
+    libraryEffects.add(effect);
+    const release = () => libraryEffects.delete(effect);
+    Promise.resolve(effect).then(release, release);
+  }
+}
+function renderEvaluation(previousColors) {
   const card = state.evaluation;
   if (!card) return;
   const target = $('evaluation');
@@ -1630,8 +1663,9 @@ function renderEvaluation() {
   }
   picker.value = state.evalMode;
   picker.addEventListener('change', () => {
+    const colors = [...matrixWrap.querySelectorAll('td')].map(cell => getComputedStyle(cell).backgroundColor);
     state.evalMode = picker.value;
-    renderEvaluation();
+    renderEvaluation(colors);
     $('evaluation').querySelector('select').focus();
   });
   const pickerLabel = el('label', 'select-wrap');
@@ -1757,6 +1791,14 @@ function renderEvaluation() {
   if (studies.childElementCount === 1) studies.remove();
   const jumpGroups = [metrics, studies, methodology].filter(group => group.isConnected);
   comparison.after(resultJumps('Model Lab sections', jumpGroups.map(group => group.firstElementChild)));
+  if (previousColors) {
+    animateLab('models', [...matrixWrap.querySelectorAll('td')], (cell, index) => {
+      const color = cell.style.backgroundColor;
+      return previousColors[index] === color ? null : {backgroundColor:[previousColors[index], color]};
+    });
+  } else {
+    animateLab('models', [...bars.querySelectorAll('.prob-track i')], () => ({scaleX:[0,1]}), .28);
+  }
 }
 
 async function loadEvaluation() {
@@ -2116,6 +2158,8 @@ async function comparePair() {
     details.append(structureHeading);
     details.append(changes.length ? table(['AST feature', 'Original', 'Variant'], changes.map(key => [key, a.features[key], b.features[key]])) : el('p', '', 'All 45 AST features matched.'));
     panel.append(details, button('Download experiment', () => download('complexitylens-experiment.json', JSON.stringify({ original: {source: codes[0], analysis: a}, variant: {source: codes[1], analysis: b}, prediction: guess, reference: guided ? pair.reason : null }, null, 2), 'application/json')));
+    animateLab('experiments', [resultHeading, highlights, details],
+      () => ({opacity:[.65,1], translate:['0 5px','0 0']}));
   } catch (error) {
     if (revision === pairRevision) panel.replaceChildren(el('p', '', error.message));
   } finally {
